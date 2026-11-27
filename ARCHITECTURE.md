@@ -94,7 +94,7 @@
 | `provider/ChatCall.kt` | 上游响应封装（stream/aggregated/failure 三态） | |
 | `provider/StreamSupport.kt` | `LineTransformStream`（逐行翻译）、`OpenAiSseAggregator`（SSE聚合/completionAsSse/isEmptyCompletion） | SSE 帧必须以 `\n\n` 结尾 |
 | `provider/chatgpt/` | ChatGPT Codex 订阅（OpenAI Responses 协议）| 请求转换封死在 `OpenAiResponses.kt`；OAuth + refresh_token 轮换 |
-| `provider/chatgptweb/` | ChatGPT 网页普通对话 | 独立 Cookie 会话；调用网页 conversation SSE；不处理 Sentinel/Turnstile 挑战，遇到验证要求时明确返回错误 |
+| `provider/chatgptweb/` | ChatGPT 网页普通对话 | 独立 Cookie 会话；文本对话转网页 conversation SSE；不处理 Sentinel/Turnstile 挑战，遇到验证要求时明确返回错误；网页协议非公开且可能变化 |
 | `provider/MediaCall.kt` · `provider/MediaCalls.kt` | 图片生成 / 语音转写的内部语义与返回封装 | 媒体端点没有流式语义，只有成功/失败两态；provider 用 `supportsImageGeneration` / `supportsAudioTranscription` 声明能力，网关只在声明者之间做 Failover |
 
 #### 语音转写的两条链路（能力必须来自上游声明）
@@ -225,7 +225,7 @@ Google 对同一个 refresh_token 的高频 token 换新有风控。0.1.53~0.1.5
 
 ## 6. 协议陷阱清单（上游实测）
 
-### ChatGPT（Responses 协议，Codex）
+### ChatGPT 网页普通对话（非公开网页协议）\n- Provider id 为 `chatgpt-web`，与 Codex 的 `chatgpt` 独立存储。\n- 导入用户自己的 `__Secure-next-auth.session-token` Cookie；先通过 `/api/auth/session` 获取网页 session accessToken，再请求网页 conversation SSE。\n- 当前实现仅支持文本消息；OpenAI 历史消息被压成一段文本，工具调用、图片/文件与会话续接暂不支持。\n- 网页内部接口不属于稳定公开 API；若返回 Sentinel/Turnstile 验证要求，直接报告失败，不尝试绕过。\n\n### ChatGPT（Responses 协议，Codex）
 - **上游只支持流式**：非流式请求在网关侧用 `OpenAiSseAggregator` 聚合，不要给上游发 `stream:false`。
 - `store` 必须 `false`；`include` 必须含 `reasoning.encrypted_content`，否则 Codex 直接拒绝。
 - **不能带** `temperature` / `top_p` / `max_output_tokens`；system 提示必须转成 `developer` 角色放进 `input`。
