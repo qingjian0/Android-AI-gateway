@@ -45,7 +45,7 @@ class ChatGPTWebProviderTest {
     @Test
     fun `classifies auth and rate limit failures`() {
         assertEquals(ErrorKind.SESSION_DEAD, provider.classify(401, "").kind)
-        assertEquals(ErrorKind.SESSION_DEAD, provider.classify(403, "").kind)
+        assertEquals(ErrorKind.CLIENT, provider.classify(403, "").kind)
         assertEquals(ErrorKind.SOFT_RATE, provider.classify(429, "").kind)
         assertTrue(provider.classify(503, "").message.contains("503"))
     }
