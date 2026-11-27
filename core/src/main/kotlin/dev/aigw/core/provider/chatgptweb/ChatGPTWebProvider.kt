@@ -5,7 +5,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dev.aigw.core.provider.AggregatedChatCall
 import dev.aigw.core.provider.AuthKind
-import dev.aigw.core.provider.ChatCall
 import dev.aigw.core.provider.ErrorKind
 import dev.aigw.core.provider.FailedChatCall
 import dev.aigw.core.provider.LineTransformStream
@@ -23,7 +22,6 @@ import dev.aigw.core.util.arrayOrNull
 import dev.aigw.core.util.asObjectOrNull
 import dev.aigw.core.util.objOrNull
 import dev.aigw.core.util.stringOrNull
-import java.net.HttpURLConnection
 import java.util.UUID
 
 /**
@@ -47,7 +45,8 @@ class ChatGPTWebProvider : Provider {
                 ?: obj.stringOrNull("sessionToken")?.let { "$SESSION_COOKIE=$it" }
         }.getOrNull() ?: input
         if (cookie.isBlank()) return null
-        val normalized = if (cookie.contains("=")) cookie else "$SESSION_COOKIE=$cookie"
+        val cookieValue = cookie.removePrefix("Cookie:").trim()
+        val normalized = if (cookieValue.contains("=")) cookieValue else "$SESSION_COOKIE=$cookieValue"
         val uid = "web-" + UUID.nameUUIDFromBytes(normalized.toByteArray()).toString().take(12)
         return ProviderAccount(id, uid, "ChatGPT 网页会话", JsonObject().apply {
             addProperty("cookie", normalized)
@@ -147,9 +146,19 @@ class ChatGPTWebProvider : Provider {
             conn.disconnect()
             return FailedChatCall(502, error("读取 ChatGPT 响应失败：${e.message}"))
         }
+        var emittedText = ""
         val translated = LineTransformStream(
             upstream,
-            transform = { line -> translateEvent(line, model) },
+            transform = { line ->
+                val (fullText, chunks) = translateEvent(line, model)
+                val delta = when {
+                    fullText.startsWith(emittedText) -> fullText.substring(emittedText.length)
+                    fullText != emittedText -> fullText
+                    else -> ""
+                }
+                if (fullText.isNotEmpty()) emittedText = fullText
+                if (delta.isEmpty()) emptyList() else chunks(delta)
+            },
             onFinish = { listOf("data: [DONE]\n\n") },
         )
         return if (isStreamingBody(openAiBody)) {
@@ -163,31 +172,35 @@ class ChatGPTWebProvider : Provider {
         }
     }
 
-    private fun translateEvent(line: String, model: String): List<String> {
-        if (!line.startsWith("data:")) return emptyList()
+    private fun translateEvent(line: String, model: String): Pair<String, (String) -> List<String>> {
+        if (!line.startsWith("data:")) return "" to { emptyList() }
         val raw = line.removePrefix("data:").trim()
-        if (raw.isEmpty() || raw == "[DONE]") return emptyList()
-        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return emptyList()
+        if (raw.isEmpty() || raw == "[DONE]") return "" to { emptyList() }
+        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+            ?: return "" to { emptyList() }
         val message = root.objOrNull("message") ?: root
         val content = message.objOrNull("content")
-        val text = content?.arrayOrNull("parts")?.mapNotNull {
+        val fullText = content?.arrayOrNull("parts")?.mapNotNull {
             if (it.isJsonPrimitive) it.asString else null
         }?.joinToString("").orEmpty()
-        if (text.isEmpty()) return emptyList()
-        val chunk = JsonObject().apply {
-            addProperty("id", "chatcmpl-${message.stringOrNull("id") ?: "web"}")
-            addProperty("object", "chat.completion.chunk")
-            addProperty("created", System.currentTimeMillis() / 1000)
-            addProperty("model", model)
-            add("choices", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("index", 0)
-                    add("delta", JsonObject().apply { addProperty("content", text) })
-                    add("finish_reason", null as String?)
-                })
-            })
+        return fullText to { delta ->
+            if (delta.isEmpty()) emptyList() else {
+                val chunk = JsonObject().apply {
+                    addProperty("id", "chatcmpl-${message.stringOrNull("id") ?: "web"}")
+                    addProperty("object", "chat.completion.chunk")
+                    addProperty("created", System.currentTimeMillis() / 1000)
+                    addProperty("model", model)
+                    add("choices", JsonArray().apply {
+                        add(JsonObject().apply {
+                            addProperty("index", 0)
+                            add("delta", JsonObject().apply { addProperty("content", delta) })
+                            add("finish_reason", null as String?)
+                        })
+                    })
+                }
+                listOf("data: $chunk\n\n")
+            }
         }
-        return listOf("data: $chunk\n\n")
     }
 
     override fun classify(status: Int, body: String): UpstreamError {
