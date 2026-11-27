@@ -62,8 +62,10 @@ class ChatGPTWebProvider : Provider {
         )
     }
 
-    override fun resolveModel(requested: String): String =
-        requested.trim().removePrefix("models/").removePrefix("$id/").ifEmpty { "gpt-5.1" }
+    override fun resolveModel(requested: String): String {
+        val model = requested.trim().removePrefix("$id/").removePrefix("models/")
+        return if (model.isEmpty() || model.equals("auto", ignoreCase = true)) "gpt-5.1" else model
+    }
 
     override fun openChat(account: ProviderAccount, openAiBody: String): ChatCall {
         val cookie = runCatching {
@@ -208,7 +210,9 @@ class ChatGPTWebProvider : Provider {
             JsonParser.parseString(body).asJsonObject.objOrNull("error")?.stringOrNull("message")
         }.getOrNull() ?: body.take(240).ifBlank { "ChatGPT 网页请求失败（HTTP $status）" }
         val kind = when (status) {
-            401, 403 -> ErrorKind.SESSION_DEAD
+            401 -> ErrorKind.SESSION_DEAD
+            // 403 may be a Sentinel/Turnstile challenge, not a revoked login.
+            403 -> ErrorKind.CLIENT
             404 -> ErrorKind.NOT_FOUND
             429 -> ErrorKind.SOFT_RATE
             in 500..599 -> ErrorKind.SERVER
