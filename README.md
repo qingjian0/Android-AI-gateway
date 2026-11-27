@@ -68,7 +68,7 @@ Provider 实现       上游私有协议 ⇄ OpenAI 协议（双向转换封死�
 | `:cli` | 纯 JVM 命令行 | 在本机直接起网关做端到端联调，或不打开 App 也能导入账号 / 签到 / 查用量与日志；可执行名 `aigw` |
 | `:app` | Android 应用 | Compose UI、前台服务与保活、加密存储实现、控制中心磁贴 |
 
-供应商协议实现位于 `core/src/main/kotlin/dev/aigw/core/provider/`，每家的私有协议细节都封装在各自子包内（`trae/`、`codebuddy/`、`antigravity/`、`chatgpt/`、`loomy/`、`raccoon/`、`custom/`），互不干扰。
+供应商协议实现位于 `core/src/main/kotlin/dev/aigw/core/provider/`，每家的私有协议细节都封装在各自子包内（`trae/`、`codebuddy/`、`antigravity/`、`chatgpt/`、`chatgptweb/`、`loomy/`、`raccoon/`、`custom/`），互不干扰。
 
 ---
 
@@ -128,7 +128,7 @@ curl http://127.0.0.1:8790/v1/chat/completions \
 | `loomy` | Loomy（讯飞） | `xfinfr.com` | 鉴权失败为 HTTP 200 + 业务码，而非 4xx |
 | `raccoon` | 小浣熊（商汤） | `xiaohuanxiong.com` | OpenAI 结构被包在 `data` 里；字段用标准名（v2 LiteLLM 层不认 `max_new_tokens`） |
 | `chatgpt` | ChatGPT Codex（OpenAI） | `chatgpt.com/backend-api/codex` | Codex Responses；OAuth 登录回调端口 1455 |
-| `chatgpt-web` | ChatGPT 网页普通对话 | `chatgpt.com/backend-api/f/conversation` | 独立网页登录会话 Cookie；与 Codex 分开存储；网页内部接口可能变化并触发 Sentinel 验证 |
+| `chatgpt-web` | ChatGPT 网页普通对话 | `chatgpt.com/backend-api/f/conversation` | 导入自己的网页登录 Cookie；当前仅文本；网页内部接口可能变化，Sentinel/Turnstile 验证不绕过 |
 | `custom:<key>` | 自定义 | 用户填写的 baseUrl | 任意 OpenAI 兼容中转站，一个 key = 一个账号 |
 
 ---
