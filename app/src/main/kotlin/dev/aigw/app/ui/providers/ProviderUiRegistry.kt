@@ -3,6 +3,7 @@ package dev.aigw.app.ui.providers
 import java.util.concurrent.ConcurrentHashMap
 import dev.aigw.app.ui.providers.antigravity.AntigravityUi
 import dev.aigw.app.ui.providers.chatgpt.ChatGPTUi
+import dev.aigw.app.ui.providers.chatgptweb.ChatGPTWebUi
 import dev.aigw.app.ui.providers.codebuddy.CodeBuddyUi
 import dev.aigw.app.ui.providers.custom.CustomUi
 import dev.aigw.app.ui.providers.loomy.LoomyUi
@@ -23,6 +24,7 @@ object ProviderUiRegistry {
         CodeBuddyUi,
         AntigravityUi,
         ChatGPTUi,
+        ChatGPTWebUi,
         RaccoonUi,
     ).associateBy { it.id }
 
