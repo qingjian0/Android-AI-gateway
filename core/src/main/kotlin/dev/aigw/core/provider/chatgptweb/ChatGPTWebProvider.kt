@@ -58,7 +58,7 @@ class ChatGPTWebProvider : Provider {
     override fun listModels(account: ProviderAccount?): ProviderModelCatalogView {
         if (account == null) return ProviderModelCatalogView(emptyList(), false, "")
         return ProviderModelCatalogView(
-            listOf("gpt-5.1", "gpt-5", "gpt-4o").map { ProviderModel(it, it) },
+            listOf(ProviderModel("auto", "Auto")),
             false,
             "",
         )
@@ -99,7 +99,6 @@ class ChatGPTWebProvider : Provider {
         if (prompt.isEmpty()) return FailedChatCall(400, error("消息内容为空"))
 
         val model = resolveModel(requestedModelOf(openAiBody))
-        val parentId = UUID.randomUUID().toString()
         val body = JsonObject().apply {
             addProperty("action", "next")
             add("messages", JsonArray().apply {
@@ -113,11 +112,12 @@ class ChatGPTWebProvider : Provider {
                     add("metadata", JsonObject().apply { addProperty("message_source", "conversation") })
                 })
             })
-            addProperty("parent_message_id", parentId)
+            addProperty("parent_message_id", "client-created-root")
             addProperty("model", model)
             addProperty("conversation_id", null as String?)
-            addProperty("timezone_offset_min", 0)
+            addProperty("timezone_offset_min", -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000)
             addProperty("history_and_training_disabled", true)
+            addProperty("client_prepare_state", "success")
         }
 
         val conn = try {
