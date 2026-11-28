@@ -83,11 +83,6 @@ object ChatGPTUi : ProviderUi {
                     ChatGPTWebLogin(
                         onSaveSession = { cookie -> actions.onImport(GPT_PROVIDER_ID, cookie) },
                     )
-                    Text(
-                        "保存后由网关验证网页会话，再用于 ChatGPT 网页普通对话。网页内部接口可能变化；遇到官方安全验证时会如实报错，不绕过验证。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 } else {
                     SectionLabel("登录 · Codex")
                     Button(onClick = { actions.onWebLogin(CODEX_PROVIDER_ID, "") },
@@ -124,72 +119,90 @@ object ChatGPTUi : ProviderUi {
         val context = LocalContext.current
         var webView by remember { mutableStateOf<WebView?>(null) }
         var cookie by remember { mutableStateOf("") }
-        var loginStatus by remember { mutableStateOf("正在准备 ChatGPT 登录页面…") }
+        var importedCookie by rememberSaveable { mutableStateOf("") }
+        var showingLogin by rememberSaveable { mutableStateOf(false) }
+        var loginStatus by remember { mutableStateOf("") }
 
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().height(520.dp),
-            factory = {
-                CookieManager.getInstance().setAcceptCookie(true)
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean = request.url.scheme != "https"
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { showingLogin = !showingLogin },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (showingLogin) "收起登录页面" else "登录 ChatGPT")
+            }
 
-                        override fun onPageFinished(view: WebView, url: String) {
-                            super.onPageFinished(view, url)
-                            if (url.startsWith(CHATGPT_ORIGIN)) {
-                                cookie = CookieManager.getInstance()
-                                    .getCookie(CHATGPT_ORIGIN).orEmpty()
-                                loginStatus = if (hasSessionCookie(cookie)) {
-                                    "检测到 ChatGPT 网页会话，可以保存"
-                                } else {
-                                    "页面已打开；请完成登录后再保存会话"
+            if (showingLogin) {
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(520.dp),
+                    factory = {
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        WebView(context).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadsImagesAutomatically = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): Boolean = request.url.scheme != "https"
+
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    super.onPageFinished(view, url)
+                                    if (url.startsWith(CHATGPT_ORIGIN)) {
+                                        CookieManager.getInstance().flush()
+                                        cookie = CookieManager.getInstance()
+                                            .getCookie(CHATGPT_ORIGIN).orEmpty()
+                                        if (hasSessionCookie(cookie)) {
+                                            if (cookie != importedCookie) {
+                                                importedCookie = cookie
+                                                onSaveSession(cookie)
+                                                loginStatus = "已获取登录会话，正在导入账号…"
+                                            } else {
+                                                loginStatus = "登录会话已获取"
+                                            }
+                                        } else {
+                                            loginStatus = "请在页面中完成 ChatGPT 登录"
+                                        }
+                                    } else {
+                                        loginStatus = "正在打开登录页面…"
+                                    }
                                 }
-                            } else {
-                                loginStatus = "正在进行安全登录跳转…"
                             }
+                            webView = this
+                            loadUrl(LOGIN_URL)
+                        }
+                    },
+                    update = { webView = it },
+                    onRelease = {
+                        if (webView === it) webView = null
+                        it.stopLoading()
+                        it.destroy()
+                    },
+                )
+
+                Text(
+                    loginStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlineActionButton("重新检查登录状态") {
+                    CookieManager.getInstance().flush()
+                    cookie = CookieManager.getInstance().getCookie(CHATGPT_ORIGIN).orEmpty()
+                    if (hasSessionCookie(cookie) && cookie != importedCookie) {
+                        importedCookie = cookie
+                        onSaveSession(cookie)
+                        loginStatus = "已获取登录会话，正在导入账号…"
+                    } else {
+                        loginStatus = if (hasSessionCookie(cookie)) {
+                            "登录会话已获取"
+                        } else {
+                            "尚未检测到登录会话，请先完成登录"
                         }
                     }
-                    webView = this
-                    loadUrl(LOGIN_URL)
                 }
-            },
-            update = { webView = it },
-            onRelease = {
-                if (webView === it) webView = null
-                it.stopLoading()
-                it.destroy()
-            },
-        )
-
-        Text(loginStatus, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                webView?.reload()
-                cookie = CookieManager.getInstance().getCookie(CHATGPT_ORIGIN).orEmpty()
-                loginStatus = if (hasSessionCookie(cookie)) {
-                    "检测到 ChatGPT 网页会话，可以保存"
-                } else {
-                    "正在重新检查登录状态…"
-                }
-            }, modifier = Modifier.weight(1f)) {
-                Text("重新检查")
-            }
-            Button(
-                onClick = { onSaveSession(cookie) },
-                enabled = hasSessionCookie(cookie),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("保存登录会话")
             }
         }
     }
