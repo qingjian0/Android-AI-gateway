@@ -681,16 +681,8 @@ class AppViewModel(
             if (gen != modelsGeneration) return@launch
             // 全部完成后用最终聚合覆盖：失败供应商的旧条目随之清除（与整体刷新语义一致）
             val providerError = catalog.failures.entries.joinToString("；") { "${it.key}：${it.value}" }
-            val healthSettings = withContext(Dispatchers.IO) { engine.modelHealthSettings() }
-            val allProvidersFailed = catalog.models.none { it.providerId != "adaptive" } && catalog.failures.isNotEmpty()
-            val visibleCatalog = if (allProvidersFailed && _state.value.models.isNotEmpty()) {
-                _state.value.models
-            } else {
-                catalog.models.filterNot { it.fullId in healthSettings.unavailableModels }
-            }
             _state.value = _state.value.copy(
-                models = visibleCatalog,
-                modelExposure = healthSettings,
+                models = catalog.models,
                 modelsLoading = false,
                 modelsError = listOf(error, providerError).filter { it.isNotEmpty() }.joinToString("；"),
                 busy = if (quiet) _state.value.busy else "",
@@ -770,16 +762,6 @@ class AppViewModel(
         viewModelScope.launch {
             withContext(Dispatchers.IO) { engine.updateModelExposure(updated) }
             _state.value = _state.value.copy(modelExposure = updated)
-        }
-    }
-
-    /** 立即刷新所有成功响应的供应商目录并更新不可用模型名单。 */
-    fun checkModelAvailabilityNow() {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { engine.checkModelAvailability() }
-            val updated = withContext(Dispatchers.IO) { engine.modelHealthSettings() }
-            _state.value = _state.value.copy(modelExposure = updated)
-            refreshModels(silent = true)
         }
     }
 
