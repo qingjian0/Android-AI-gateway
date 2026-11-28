@@ -39,7 +39,7 @@ fun ProviderListScreen(
 ) {
     PageScaffold(
         title = "供应商",
-        subtitle = "共 ${state.providers.size} 个",
+        subtitle = "共 ${state.providers.count { it.id != \"chatgpt-web\" }} 个",
         actions = {
             Icon(
                 Icons.Filled.Add,
@@ -66,7 +66,8 @@ fun ProviderListScreen(
         val iconBrush = remember(primaryContainer, secondaryContainer) {
             Brush.linearGradient(listOf(primaryContainer, secondaryContainer))
         }
-        for ((index, provider) in state.providers.withIndex()) {
+        val visibleProviders = state.providers.filter { it.id != "chatgpt-web" }
+        for ((index, provider) in visibleProviders.withIndex()) {
             val ui = remember(provider.id) { ProviderUiRegistry.of(provider.id) }
             // enterIndex 交给 SectionCard 自己做错峰入场（不要叠两次 staggeredAppear，延迟会叠加）
             SectionCard(
