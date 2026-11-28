@@ -110,7 +110,7 @@ class ChatGPTWebProvider : Provider {
                         addProperty("content_type", "text")
                         add("parts", JsonArray().apply { add(prompt) })
                     })
-                    addProperty("metadata", JsonObject().apply { addProperty("message_source", "conversation") })
+                    add("metadata", JsonObject().apply { addProperty("message_source", "conversation") })
                 })
             })
             addProperty("parent_message_id", parentId)
