@@ -18,12 +18,21 @@ import dev.aigw.core.util.boolOrNull
 data class ModelExposureSettings(
     val filterEnabled: Boolean = false,
     val exposed: Set<String> = emptySet(),
+    /** 周期性刷新目录并隐藏已从成功目录中消失的模型；失败/超时不改变状态。 */
+    val healthCheckEnabled: Boolean = false,
+    val healthCheckIntervalMinutes: Int = 30,
+    val unavailableModels: Set<String> = emptySet(),
+    val lastHealthCheckAt: Long = 0L,
 ) {
     fun allows(fullId: String): Boolean = exposed.contains(fullId)
 
     fun toJson(): JsonObject = JsonObject().apply {
         addProperty("filterEnabled", filterEnabled)
         add("exposed", JsonArray().apply { exposed.forEach { add(it) } })
+        addProperty("healthCheckEnabled", healthCheckEnabled)
+        addProperty("healthCheckIntervalMinutes", healthCheckIntervalMinutes.coerceIn(5, 360))
+        add("unavailableModels", JsonArray().apply { unavailableModels.forEach { add(it) } })
+        addProperty("lastHealthCheckAt", lastHealthCheckAt)
     }
 
     companion object {
@@ -40,9 +49,23 @@ data class ModelExposureSettings(
                     if (id.isNotEmpty()) exposed.add(id)
                 }
             }
+            val unavailable = LinkedHashSet<String>()
+            obj.arrayOrNull("unavailableModels")?.forEach { element ->
+                if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
+                    element.asString.takeIf { it.isNotBlank() }?.let(unavailable::add)
+                }
+            }
             return ModelExposureSettings(
                 filterEnabled = obj.boolOrNull("filterEnabled") ?: false,
                 exposed = exposed,
+                healthCheckEnabled = obj.boolOrNull("healthCheckEnabled") ?: false,
+                healthCheckIntervalMinutes = (obj.get("healthCheckIntervalMinutes")?.let {
+                    runCatching { it.asInt }.getOrNull()
+                } ?: 30).coerceIn(5, 360),
+                unavailableModels = unavailable,
+                lastHealthCheckAt = obj.get("lastHealthCheckAt")?.let {
+                    runCatching { it.asLong }.getOrNull()
+                } ?: 0L,
             )
         }
 
