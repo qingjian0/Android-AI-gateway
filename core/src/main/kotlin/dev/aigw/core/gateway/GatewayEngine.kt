@@ -23,6 +23,7 @@ import dev.aigw.core.provider.PointsBillListView
 import dev.aigw.core.provider.ProviderCapability
 import dev.aigw.core.provider.ProviderHooks
 import dev.aigw.core.provider.ProviderModelCatalogView
+import dev.aigw.core.provider.ProviderModel
 import dev.aigw.core.provider.ProviderRegistry
 import dev.aigw.core.provider.QuotaPack
 import dev.aigw.core.provider.RoutedModel
@@ -45,6 +46,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -348,6 +350,9 @@ class GatewayEngine(
     @Volatile
     private var modelExposure: ModelExposureSettings = ModelExposureSettings.load(store)
 
+    @Volatile
+    private var modelHealthTask: ScheduledFuture<*>? = null
+
     // ------------------------------------------------- 客户端密钥 / 会话亲和 / 路由组 / 改写 / 价格
 
     /** 客户端密钥台账（与上游凭证完全分离，只管「谁能调网关」）。 */
@@ -449,6 +454,7 @@ class GatewayEngine(
             securitySettings.promptRewriteDisabledRules.toSet(),
         )
         lastAutoPurgeDay = nowMillis() / DAY_MILLIS
+        rescheduleModelHealthCheck()
         if (preloadCallLogs) {
             runCatching { purgeExpiredRecords() }
         } else {
@@ -560,11 +566,48 @@ class GatewayEngine(
 
     /** 更新开放名单并落盘；独立入口，不调用 reconfigureProviders。 */
     fun updateModelExposure(updated: ModelExposureSettings) {
-        modelExposure = updated
-        store.write(ModelExposureSettings.STORE_KEY, updated.toJson().toString())
+        modelExposure = updated.copy(healthCheckIntervalMinutes = updated.healthCheckIntervalMinutes.coerceIn(5, 360))
+        store.write(ModelExposureSettings.STORE_KEY, modelExposure.toJson().toString())
+        rescheduleModelHealthCheck()
         log("模型开放名单已更新（过滤=${if (updated.filterEnabled) "开启" else "关闭"}，已勾选=${updated.exposed.size}）")
     }
 
+    /** 周期检测只比较成功返回的模型目录；供应商拉取失败、超时或限流时保留原状态。 */
+    fun checkModelAvailability(): Int {
+        if (!modelExposure.healthCheckEnabled) return 0
+        val previous = modelsSnapshot.orEmpty()
+        val catalog = modelsStreaming(forceRefresh = true) { }
+        val unavailable = modelExposure.unavailableModels.toMutableSet()
+        val checked = registry.all().filter { provider ->
+            providerSettings(provider.id).enabled && pool.accounts(provider.id).isNotEmpty() && provider.id !in catalog.failures
+        }
+        for (provider in checked) {
+            val before = previous.filter { it.providerId == provider.id }.map { it.fullId }.toSet()
+            val after = catalog.models.filter { it.providerId == provider.id }.map { it.fullId }.toSet()
+            unavailable.addAll(before - after)
+            unavailable.removeAll(after)
+        }
+        val changed = unavailable != modelExposure.unavailableModels
+        modelExposure = modelExposure.copy(unavailableModels = unavailable, lastHealthCheckAt = now())
+        store.write(ModelExposureSettings.STORE_KEY, modelExposure.toJson().toString())
+        if (catalog.models.isNotEmpty() || catalog.failures.isEmpty()) {
+            modelsSnapshot = catalog.models
+            modelsSnapshotAt = now()
+        }
+        if (changed) log("模型健康检测更新：隐藏 ${unavailable.size} 个不可用模型")
+        return unavailable.size
+    }
+
+    private fun rescheduleModelHealthCheck() {
+        modelHealthTask?.cancel(false)
+        modelHealthTask = null
+        if (!modelExposure.healthCheckEnabled) return
+        val interval = modelExposure.healthCheckIntervalMinutes.coerceIn(5, 360).toLong()
+        modelHealthTask = scheduler.scheduleWithFixedDelay(
+            { runCatching { checkModelAvailability() }.onFailure { logWarn("模型健康检测失败：${it.message}") } },
+            interval, interval, TimeUnit.MINUTES,
+        )
+    }
     /** [filterEnabled] 为 false 时原样返回，否则只保留在开放名单中的模型。 */
     private fun filterExposed(models: List<RoutedModel>): List<RoutedModel> =
         if (!modelExposure.filterEnabled) models else models.filter { modelExposure.allows(it.fullId) }
@@ -1607,7 +1650,13 @@ class GatewayEngine(
             if (chunk.error != null && pool.accounts(providerId).isEmpty()) continue
             chunk.error?.let { failures[chunk.providerId] = it }
         }
-        return ModelsCatalog(aggregated, failures)
+        val adaptiveModel = RoutedModel(
+            providerId = "adaptive",
+            providerName = "自适应模式",
+            model = ProviderModel("auto", "自适应模式"),
+            routePrefix = "adaptive",
+        )
+        return ModelsCatalog(aggregated + adaptiveModel, failures)
     }
 
     /**
@@ -1616,7 +1665,10 @@ class GatewayEngine(
      * 带快照缓存：TTL 内直接返回，过期后**先返回旧快照、后台刷新**（stale-while-revalidate）。
      * 只要曾经拉成过，上游此刻卡住也不会再返回空列表——这正是之前「概率空响应」的根因。
      */
-    fun models(): List<RoutedModel> = modelsSnapshotForRequest()
+    fun models(): List<RoutedModel> = modelsSnapshotForRequest().let { snapshot ->
+        if (!modelExposure.healthCheckEnabled) snapshot
+        else snapshot.filterNot { it.fullId in modelExposure.unavailableModels }
+    }
 
     private fun modelsSnapshotForRequest(): List<RoutedModel> {
         val snapshot = modelsSnapshot
@@ -1792,6 +1844,7 @@ class GatewayEngine(
     fun resolveRoute(requested: String, body: String = ""): Route? {
         var model = requested.trim()
         if (model.isEmpty()) return null
+        if (isAdaptiveModel(model)) return adaptiveCandidateRoutes(body).firstOrNull()
 
         // 路由组：首选路由由组内首位成员决定，其余成员在 resolveCandidateRoutes 里作为备用。
         // 放在最前面，因为组名本身就是对外模型 id，不该再进入后面的前缀/特征推断。
@@ -1979,6 +2032,10 @@ class GatewayEngine(
      * 为空则依赖请求体的规则条件一律不命中，只剩时段/星期类条件生效。
      */
     fun resolveCandidateRoutes(requested: String, body: String = ""): List<Route> {
+        if (isAdaptiveModel(requested)) {
+            val adaptive = adaptiveCandidateRoutes(body)
+            return if (failoverSettings.enabled) adaptive else adaptive.take(1)
+        }
         // 路由组优先：组是用户显式声明的意图，不应被启发式回退盖过
         val groupId = RoutingGroupSettings.groupIdOf(requested, routingGroups)
         if (groupId != null) {
@@ -2120,6 +2177,36 @@ class GatewayEngine(
         }
     }
 
+    private fun isAdaptiveModel(requested: String): Boolean =
+        requested.equals("adaptive/auto", ignoreCase = true) ||
+            requested.equals("adaptive", ignoreCase = true) || requested.equals("auto", ignoreCase = true)
+
+    /** 自适应模式按本轮请求的复杂度与能力需求排序候选模型；请求期间保持同一模型。 */
+    private fun adaptiveCandidateRoutes(body: String): List<Route> {
+        val context = ruleContextOf(body)
+        val lower = body.lowercase()
+        val wantsReasoning = context.promptTokens >= 1400 ||
+            listOf("分析", "推理", "证明", "设计方案", "复杂", "reason", "step by step").any(lower::contains)
+        val wantsCode = listOf("代码", "编程", "debug", "compile", "function", "class ", "```").any(lower::contains)
+        val wantsTools = body.contains("\"tools\"")
+        val candidates = models().filter { model ->
+            model.providerId != "adaptive" && providerSettings(model.providerId).enabled && pool.size(model.providerId) > 0
+        }
+        fun flag(model: RoutedModel, key: String): Boolean =
+            model.model.extra[key] == "1" || model.model.extra[key].equals("true", ignoreCase = true)
+        return candidates.map { model ->
+            var score = 0
+            if (wantsReasoning && flag(model, "reasoning")) score += 30
+            if (wantsCode && (model.model.id.contains("code", true) || model.model.id.contains("coder", true))) score += 24
+            if (context.hasImage && flag(model, "vision")) score += 40
+            if (wantsTools && flag(model, "tools")) score += 18
+            if (!wantsReasoning && !context.hasImage && !wantsTools) score += 8
+            score += (model.model.contextWindow / 16_000L).coerceIn(0, 8).toInt()
+            model to score
+        }.sortedWith(compareByDescending<Pair<RoutedModel, Int>> { it.second }.thenBy { it.first.fullId })
+            .map { (model, _) -> Route(model.providerId, model.model.id, model.region) }
+            .distinct()
+    }
     private fun normalizeProviderPrefix(prefix: String): String? {
         val existing = registry.get(prefix)
         if (existing != null) return existing.id
