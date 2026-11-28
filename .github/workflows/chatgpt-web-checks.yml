@@ -1,0 +1,31 @@
+name: ChatGPT Web Provider Checks
+
+on:
+  push:
+    branches:
+      - feature/chatgpt-web-provider
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.1'
+      - name: Static analysis
+        run: gradle :core:detekt --console=plain
+      - name: Unit tests
+        run: gradle :core:test :app:testReleaseUnitTest --console=plain
+      - name: Assemble APK
+        run: gradle :app:assembleRelease --console=plain
