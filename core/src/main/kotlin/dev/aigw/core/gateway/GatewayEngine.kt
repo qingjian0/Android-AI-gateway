@@ -2182,7 +2182,7 @@ class GatewayEngine(
 
     private fun isAdaptiveModel(requested: String): Boolean =
         requested.equals("adaptive/auto", ignoreCase = true) ||
-            requested.equals("adaptive", ignoreCase = true) || requested.equals("auto", ignoreCase = true)
+            requested.equals("adaptive", ignoreCase = true)
 
     /** 自适应模式按本轮请求的复杂度与能力需求排序候选模型；请求期间保持同一模型。 */
     private fun adaptiveCandidateRoutes(body: String): List<Route> {
