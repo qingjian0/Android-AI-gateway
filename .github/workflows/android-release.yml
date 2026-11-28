@@ -4,9 +4,6 @@ name: Android Release
 # 本地不产出任何包；发版包统一在云端构建（本地无 release keystore）。
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/chatgpt-web-provider
 
 permissions:
   contents: write
