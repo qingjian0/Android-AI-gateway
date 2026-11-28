@@ -103,18 +103,21 @@ fun ProviderListScreen(
                         )
                         // 账号统计胶囊
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val webProvider = if (provider.id == "chatgpt") state.providers.firstOrNull { it.id == "chatgpt-web" } else null
+                            val totalAccounts = provider.accountCount + (webProvider?.accountCount ?: 0)
+                            val totalUsable = provider.usableCount + (webProvider?.usableCount ?: 0)
                             AccountBadge(
-                                text = "账号 ${provider.accountCount}",
+                                text = "账号 $totalAccounts",
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (provider.usableCount > 0) {
+                            if (totalUsable > 0) {
                                 AccountBadge(
-                                    text = "可用 ${provider.usableCount}",
+                                    text = "可用 $totalUsable",
                                     color = MaterialTheme.colorScheme.tertiaryContainer,
                                     textColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
-                            } else if (provider.accountCount > 0) {
+                            } else if (totalAccounts > 0) {
                                 // 有账号但一个都用不了才叫「不可用」；一个账号都没添加是正常状态，不该报红
                                 AccountBadge(
                                     text = "不可用",
