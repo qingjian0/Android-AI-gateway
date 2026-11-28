@@ -130,8 +130,6 @@ object ChatGPTUi : ProviderUi {
         }
     }
 
-    companion object {
-        const val CODEX_PROVIDER_ID = "chatgpt"
-        const val GPT_PROVIDER_ID = "chatgpt-web"
-    }
+    const val CODEX_PROVIDER_ID = "chatgpt"
+    const val GPT_PROVIDER_ID = "chatgpt-web"
 }
