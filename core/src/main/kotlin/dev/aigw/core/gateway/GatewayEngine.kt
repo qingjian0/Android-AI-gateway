@@ -590,7 +590,7 @@ class GatewayEngine(
         val changed = unavailable != modelExposure.unavailableModels
         modelExposure = modelExposure.copy(unavailableModels = unavailable, lastHealthCheckAt = now())
         store.write(ModelExposureSettings.STORE_KEY, modelExposure.toJson().toString())
-        if (catalog.models.isNotEmpty() || catalog.failures.isEmpty()) {
+        if (catalog.models.any { it.providerId != "adaptive" } || catalog.failures.isEmpty()) {
             modelsSnapshot = catalog.models
             modelsSnapshotAt = now()
         }
@@ -2034,7 +2034,7 @@ class GatewayEngine(
     fun resolveCandidateRoutes(requested: String, body: String = ""): List<Route> {
         if (isAdaptiveModel(requested)) {
             val adaptive = adaptiveCandidateRoutes(body)
-            return if (failoverSettings.enabled) adaptive else adaptive.take(1)
+            return adaptive
         }
         // 路由组优先：组是用户显式声明的意图，不应被启发式回退盖过
         val groupId = RoutingGroupSettings.groupIdOf(requested, routingGroups)
