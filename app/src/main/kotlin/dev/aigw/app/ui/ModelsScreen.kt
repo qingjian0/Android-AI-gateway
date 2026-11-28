@@ -143,51 +143,6 @@ fun ModelsScreen(state: AppUiState, viewModel: AppViewModel) {
             },
         )
 
-        SectionCard(enterIndex = 0, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("模型可用性自动检测", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "仅在供应商成功返回目录时更新；网络错误、限流和超时不会隐藏模型",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Checkbox(
-                        checked = exposure.healthCheckEnabled,
-                        onCheckedChange = { viewModel.updateModelExposure(exposure.copy(healthCheckEnabled = it)) },
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("检测间隔", style = MaterialTheme.typography.bodySmall)
-                    listOf(15, 30, 60, 360).forEach { minutes ->
-                        TextButton(
-                            onClick = { viewModel.updateModelExposure(exposure.copy(healthCheckIntervalMinutes = minutes)) },
-                        ) {
-                            Text(
-                                text = when (minutes) { 60 -> "1小时"; 360 -> "6小时"; else -> "${minutes}分钟" },
-                                color = if (exposure.healthCheckIntervalMinutes == minutes) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "已隐藏 ${exposure.unavailableModels.size} 个模型 · " +
-                            if (exposure.lastHealthCheckAt > 0) "上次检测已完成" else "尚未检测",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { viewModel.checkModelAvailabilityNow() }) {
-                        Text("立即检测")
-                    }
-                }
-            }
-        }
-
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
