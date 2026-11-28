@@ -39,7 +39,7 @@ fun ProviderListScreen(
 ) {
     PageScaffold(
         title = "供应商",
-        subtitle = "共 ${state.providers.count { it.id != \"chatgpt-web\" }} 个",
+        subtitle = "共 ${state.providers.count { it.id != "chatgpt-web" }} 个",
         actions = {
             Icon(
                 Icons.Filled.Add,
