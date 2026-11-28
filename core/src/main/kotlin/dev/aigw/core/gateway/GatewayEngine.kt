@@ -591,7 +591,8 @@ class GatewayEngine(
         modelExposure = modelExposure.copy(unavailableModels = unavailable, lastHealthCheckAt = now())
         store.write(ModelExposureSettings.STORE_KEY, modelExposure.toJson().toString())
         if (catalog.models.any { it.providerId != "adaptive" } || catalog.failures.isEmpty()) {
-            modelsSnapshot = catalog.models
+            val retained = previous.filter { it.providerId in catalog.failures }
+            modelsSnapshot = (catalog.models + retained).distinctBy { it.fullId }
             modelsSnapshotAt = now()
         }
         if (changed) log("模型健康检测更新：隐藏 ${unavailable.size} 个不可用模型")
@@ -2186,8 +2187,8 @@ class GatewayEngine(
         val context = ruleContextOf(body)
         val lower = body.lowercase()
         val wantsReasoning = context.promptTokens >= 1400 ||
-            listOf("分析", "推理", "证明", "设计方案", "复杂", "reason", "step by step").any(lower::contains)
-        val wantsCode = listOf("代码", "编程", "debug", "compile", "function", "class ", "```").any(lower::contains)
+            listOf("分析", "推理", "证明", "设计方案", "复杂", "reason", "step by step").any { lower.contains(it) }
+        val wantsCode = listOf("代码", "编程", "debug", "compile", "function", "class ", "```").any { lower.contains(it) }
         val wantsTools = body.contains("\"tools\"")
         val candidates = models().filter { model ->
             model.providerId != "adaptive" && providerSettings(model.providerId).enabled && pool.size(model.providerId) > 0
