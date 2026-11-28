@@ -66,7 +66,7 @@ class ChatGPTWebProvider : Provider {
 
     override fun resolveModel(requested: String): String {
         val model = requested.trim().removePrefix("$id/").removePrefix("models/")
-        return if (model.isEmpty() || model.equals("auto", ignoreCase = true)) "gpt-5.1" else model
+        return if (model.isEmpty() || model.equals("auto", ignoreCase = true)) "auto" else model
     }
 
     override fun openChat(account: ProviderAccount, openAiBody: String): ChatCall {
