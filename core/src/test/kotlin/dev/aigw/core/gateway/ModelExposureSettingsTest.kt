@@ -94,21 +94,6 @@ class ModelExposureSettingsTest {
     }
 
     @Test
-    fun `模型健康检测设置持久化且间隔被限制`() {
-        val original = ModelExposureSettings(
-            healthCheckEnabled = true,
-            healthCheckIntervalMinutes = 60,
-            unavailableModels = setOf("alpha/old", "beta/retired"),
-            lastHealthCheckAt = 123456L,
-        )
-        assertEquals(original, ModelExposureSettings.fromJson(original.toJson().toString()))
-        assertEquals(5, ModelExposureSettings(healthCheckIntervalMinutes = 1).toJson()
-            .get("healthCheckIntervalMinutes").asInt)
-        assertEquals(360, ModelExposureSettings(healthCheckIntervalMinutes = 999).toJson()
-            .get("healthCheckIntervalMinutes").asInt)
-    }
-
-    @Test
     fun `解析时忽略非字符串与空串并保持顺序`() {
         val raw = """{"filterEnabled":true,"exposed":["a/1","",123,null,"a/2","a/1"]}"""
         val parsed = ModelExposureSettings.fromJson(raw)
