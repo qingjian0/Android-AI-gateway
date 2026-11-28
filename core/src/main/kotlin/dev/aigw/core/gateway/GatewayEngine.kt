@@ -563,6 +563,8 @@ class GatewayEngine(
     // ------------------------------------------------------------------ 模型开放名单
 
     fun modelExposureSettings(): ModelExposureSettings = modelExposure
+    fun modelHealthSettings(): ModelExposureSettings = modelExposure
+
 
     /** 更新开放名单并落盘；独立入口，不调用 reconfigureProviders。 */
     fun updateModelExposure(updated: ModelExposureSettings) {
