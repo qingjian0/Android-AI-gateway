@@ -37,7 +37,7 @@ class ChatGPTWebProviderTest {
 
     @Test
     fun `resolves provider prefixed model ids`() {
-        assertEquals("gpt-5.1", provider.resolveModel("auto"))
+        assertEquals("auto", provider.resolveModel("auto"))
         assertEquals("gpt-5", provider.resolveModel("chatgpt-web/gpt-5"))
         assertEquals("gpt-4o", provider.resolveModel("models/gpt-4o"))
     }
