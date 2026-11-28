@@ -2,16 +2,27 @@ package dev.aigw.app.ui.providers.chatgpt
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.aigw.app.ui.QuotaPackBar
 import dev.aigw.app.ui.SectionCard
@@ -24,7 +35,7 @@ object ChatGPTUi : ProviderUi {
 
     override val id = "chatgpt"
 
-    override fun description() = "ChatGPT 订阅额度（Codex 后端）"
+    override fun description() = "ChatGPT 账号授权 · Codex API"
 
     @Composable
     override fun Icon(modifier: Modifier) {
@@ -38,12 +49,105 @@ object ChatGPTUi : ProviderUi {
 
     @Composable
     override fun LoginEntry(accounts: List<AccountStatus>, actions: ProviderUiActions) {
-        SectionCard(enterIndex = 0) {
-            SectionLabel("登录")
-            Button(
-                onClick = { actions.onWebLogin(id, "") },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("在浏览器中登录 ChatGPT 账号") }
+        var showImport by rememberSaveable { mutableStateOf(false) }
+        var credentials by rememberSaveable { mutableStateOf("") }
+        val usableCount = accounts.count { it.usable }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionCard(enterIndex = 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    SectionLabel("ChatGPT 账号")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = if (usableCount > 0) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "  $usableCount / ${accounts.size} 可用",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { actions.onWebLogin(id, "") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                    Text("  使用 ChatGPT 账号授权")
+                }
+
+                Text(
+                    text = "将打开系统浏览器。若浏览器已登录 ChatGPT，可直接使用现有登录状态继续授权；完成授权后自动返回并添加账号。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "采用 Codex OAuth + PKCE 安全授权，回调成功后自动保存 access token / refresh token，并在请求前自动续期。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SectionCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "登录方式说明",
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Text(
+                    text = "这里复用浏览器中已有的 ChatGPT 登录会话完成 OAuth 授权，不会读取或窃取其他浏览器/应用的 Cookie。授权回调由本应用接收，账号凭证保存在本地账号池。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = { showImport = !showImport },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text(if (showImport) "收起凭证导入" else "手动导入凭证 JSON")
+                }
+                if (showImport) {
+                    OutlinedTextField(
+                        value = credentials,
+                        onValueChange = { credentials = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 8,
+                        label = { Text("ChatGPT 凭证 JSON") },
+                        supportingText = {
+                            Text("支持 access_token / refresh_token，或 tokens 对象格式。请勿粘贴给他人。")
+                        },
+                    )
+                    Button(
+                        onClick = {
+                            actions.onImport(id, credentials.trim())
+                            credentials = ""
+                            showImport = false
+                        },
+                        enabled = credentials.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("导入并添加账号")
+                    }
+                }
+            }
         }
     }
 
