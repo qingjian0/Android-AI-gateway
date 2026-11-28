@@ -1689,7 +1689,7 @@ class GatewayEngine(
     private fun refreshModelsSnapshot(): List<RoutedModel> {
         val catalog = modelsStreaming(totalTimeoutSeconds = MODELS_HTTP_BUDGET_SECONDS) { }
         val previous = modelsSnapshot
-        val keepPrevious = catalog.models.isEmpty() && catalog.failures.isNotEmpty() && previous != null
+        val keepPrevious = catalog.models.none { it.providerId != "adaptive" } && catalog.failures.isNotEmpty() && previous != null
         if (keepPrevious) {
             logWarn("模型目录全部拉取失败，保留上次快照（${catalog.failures.size} 家：${catalog.failures.keys}）")
         }
