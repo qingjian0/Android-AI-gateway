@@ -2,9 +2,11 @@ package dev.aigw.core.provider.chatgptweb
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import dev.aigw.core.provider.AggregatedChatCall
 import dev.aigw.core.provider.AuthKind
+import dev.aigw.core.provider.ChatCall
 import dev.aigw.core.provider.ErrorKind
 import dev.aigw.core.provider.FailedChatCall
 import dev.aigw.core.provider.LineTransformStream
@@ -196,7 +198,7 @@ class ChatGPTWebProvider : Provider {
                         add(JsonObject().apply {
                             addProperty("index", 0)
                             add("delta", JsonObject().apply { addProperty("content", delta) })
-                            add("finish_reason", null as String?)
+                            add("finish_reason", JsonNull.INSTANCE)
                         })
                     })
                 }
