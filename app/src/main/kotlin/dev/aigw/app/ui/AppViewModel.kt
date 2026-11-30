@@ -32,6 +32,7 @@ import dev.aigw.core.gateway.BatchTarget
 import dev.aigw.core.gateway.CreditRefreshResult
 import dev.aigw.core.gateway.CustomProviderConfig
 import dev.aigw.core.gateway.GatewayEngine
+import dev.aigw.core.gateway.FirefoxCookieBridgeServer
 import dev.aigw.core.gateway.GatewaySettings
 import dev.aigw.core.gateway.LoginOutcome
 import dev.aigw.core.gateway.ModelExposureSettings
@@ -73,12 +74,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.SecureRandom
 
 /** 验证码重发间隔（秒）：上游有频率限制，连点只会被拒。 */
 private const val SMS_RESEND_INTERVAL_MS = 60_000L
 
 /** 金色渐变落盘去抖：取色拖动每帧都调 setGoldColors，攒一小段再写加密存储。 */
 private const val GOLD_PERSIST_DEBOUNCE_MS = 300L
+private const val FIREFOX_BRIDGE_PORT = 18765
+private const val FIREFOX_BRIDGE_TIMEOUT_MS = 5 * 60 * 1000L
 
 /** 项目仓库地址（GitHub）。 */
 private const val PROJECT_URL = "https://github.com/alarmedvine/Android-AI-gateway"
@@ -449,6 +453,10 @@ class AppViewModel(
     private var updateJob: Job? = null
 
     @Volatile
+    private var firefoxBridgeServer: FirefoxCookieBridgeServer? = null
+    private var firefoxBridgeTimeout: Job? = null
+
+    @Volatile
     private var cancelRequested = false
 
     /** 账号集合签名：判断账号变化是否真的影响模型目录，避免刷新凭证也重复拉取。 */
@@ -520,6 +528,9 @@ class AppViewModel(
         accounts.joinToString("|") { "${it.providerId}/${it.uid}/${it.disabled}/${it.enabled}" }
 
     override fun onCleared() {
+        firefoxBridgeTimeout?.cancel()
+        firefoxBridgeServer?.stop()
+        LoginWaitService.stop(app)
         engine.activeRequests.removeListener(activeRequestsListener)
         engine.onAccountsChanged = null
         engine.setStartupDataReadyListener(null)
@@ -1416,6 +1427,56 @@ class AppViewModel(
             _state.value = _state.value.copy(busy = "", notice = noticeOf(outcome))
             onResult(if (outcome.ok) "" else outcome.error)
             refresh()
+        }
+    }
+
+
+    /**
+     * Start a short-lived loopback receiver for the Firefox Android add-on.
+     * The pairing code is shown only in the provider screen and is accepted once.
+     */
+    fun startFirefoxCookieBridge(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    firefoxBridgeServer?.stop()
+                    val code = buildString {
+                        repeat(12) { append(SecureRandom().nextInt(10)) }
+                    }
+                    val server = FirefoxCookieBridgeServer(
+                        FIREFOX_BRIDGE_PORT,
+                        code,
+                    ) { cookie ->
+                        val outcome = engine.importAccountJson("chatgpt-web", cookie)
+                        if (outcome.ok) {
+                            viewModelScope.launch(Dispatchers.Main.immediate) {
+                                _state.value = _state.value.copy(notice = "Firefox ChatGPT 会话已导入")
+                                refresh()
+                            }
+                        }
+                        outcome.ok
+                    }
+                    server.startServer()
+                    firefoxBridgeServer = server
+                    code
+                }
+            }
+            result.onSuccess { code ->
+                LoginWaitService.start(app)
+                firefoxBridgeTimeout?.cancel()
+                firefoxBridgeTimeout = viewModelScope.launch {
+                    delay(FIREFOX_BRIDGE_TIMEOUT_MS)
+                    withContext(Dispatchers.IO) {
+                        firefoxBridgeServer?.stop()
+                        firefoxBridgeServer = null
+                    }
+                    LoginWaitService.stop(app)
+                    notice("Firefox 桥接已超时，请重新启动")
+                }
+                onReady(code)
+            }.onFailure {
+                notice("Firefox 桥接启动失败：${it.message ?: "未知错误"}")
+            }
         }
     }
 
