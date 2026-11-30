@@ -38,6 +38,8 @@ class ProviderUiActions(
     val onSmsLogin:
         (providerId: String, phone: String, code: String, ccode: String, onResult: (String) -> Unit) -> Unit =
         { _, _, _, _, _ -> },
+    /** 启动一次性 Firefox ChatGPT Cookie 桥接，回传配对码。 */
+    val onStartFirefoxBridge: (onReady: (String) -> Unit) -> Unit = { _ -> },
     /** 粘贴凭证 JSON 导入。 */
     val onImport: (providerId: String, raw: String) -> Unit = { _, _ -> },
     /** 刷新额度；uid 为空表示刷新该供应商全部账号。 */
