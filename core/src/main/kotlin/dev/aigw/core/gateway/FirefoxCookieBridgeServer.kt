@@ -75,10 +75,14 @@ class FirefoxCookieBridgeServer(
                 return response(Response.Status.BAD_REQUEST, "valid ChatGPT session cookie required")
             }
 
-            if (onCookie(cookie)) {
-                consumed.set(true)
+            if (!consumed.compareAndSet(false, true)) {
+                return response(Response.Status.UNAUTHORIZED, "bridge already used")
+            }
+            val imported = runCatching { onCookie(cookie) }.getOrDefault(false)
+            if (imported) {
                 response(Response.Status.OK, "imported")
             } else {
+                consumed.set(false)
                 response(Response.Status.BAD_REQUEST, "account import failed")
             }
         } catch (_: Exception) {
