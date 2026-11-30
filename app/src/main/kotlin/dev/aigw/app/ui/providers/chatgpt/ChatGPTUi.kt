@@ -7,6 +7,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
@@ -83,6 +84,7 @@ object ChatGPTUi : ProviderUi {
                     ChatGPTWebLogin(
                         onSaveSession = { cookie -> actions.onImport(GPT_PROVIDER_ID, cookie) },
                     )
+                    FirefoxBridgeLogin(onStart = actions.onStartFirefoxBridge)
                 } else {
                     SectionLabel("登录 · Codex")
                     Button(onClick = { actions.onWebLogin(CODEX_PROVIDER_ID, "") },
@@ -110,6 +112,50 @@ object ChatGPTUi : ProviderUi {
                         actions.onRefreshCredits(activeProvider, null)
                     }
                 }
+            }
+        }
+    }
+
+
+    @Composable
+    private fun FirefoxBridgeLogin(onStart: (onReady: (String) -> Unit) -> Unit) {
+        var pairingCode by rememberSaveable { mutableStateOf("") }
+        var status by rememberSaveable { mutableStateOf("") }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionLabel("Firefox 浏览器登录（可选）")
+            Text(
+                "如果你已在 Firefox Android 登录 ChatGPT，可用扩展把当前会话传给本应用。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = {
+                    pairingCode = ""
+                    status = "正在启动本地桥接…"
+                    onStart { code ->
+                        pairingCode = code
+                        status = "桥接已启动。请在 Firefox 扩展中输入配对码并发送会话。"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("启动 Firefox 会话桥接")
+            }
+            if (pairingCode.isNotEmpty()) {
+                SelectionContainer {
+                    Text(
+                        "一次性配对码：$" + "{pairingCode}",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+            if (status.isNotEmpty()) {
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
