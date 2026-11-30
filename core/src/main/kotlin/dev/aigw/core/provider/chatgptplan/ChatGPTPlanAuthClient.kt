@@ -162,6 +162,57 @@ class ChatGPTPlanAuthClient(
         return rotated
     }
 
+    /** Revokes the renewable session using the endpoint published by OpenID discovery. */
+    fun revokeRefreshToken(clientId: String, refreshToken: String) {
+        require(clientId.isNotBlank() && clientId != DYNAMIC_CLIENT_ID)
+        require(refreshToken.isNotBlank())
+        val discovery = getJson(OPENID_CONFIGURATION_URL)
+        val endpoint = discovery.get("revocation_endpoint")?.asString
+            ?.takeIf { it.startsWith("https://auth.openai.com/") }
+            ?: throw IllegalStateException("OpenAI discovery did not provide a trusted revocation endpoint")
+        val form = linkedMapOf(
+            "token" to refreshToken,
+            "token_type_hint" to "refresh_token",
+            "client_id" to clientId,
+        )
+        postForm(endpoint, form)
+    }
+
+    private fun getJson(url: String): JsonObject {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = connectTimeoutMs
+        connection.readTimeout = readTimeoutMs
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val status = connection.responseCode
+            val raw = if (status in 200..299) {
+                connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            } else {
+                throw IllegalStateException("OpenAI discovery failed (HTTP " + status + ")")
+            }
+            return JsonParser.parseString(raw).asJsonObject
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun postForm(url: String, form: Map<String, String>) {
+        val body = form.entries.joinToString("&") { encode(it.key) + "=" + encode(it.value) }
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = connectTimeoutMs
+        connection.readTimeout = readTimeoutMs
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        try {
+            connection.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+            val status = connection.responseCode
+            require(status in 200..299) { "OpenAI session revocation failed (HTTP " + status + ")" }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun tokenRequest(form: Map<String, String>): TokenSet {
         val body = form.entries.joinToString("&") { encode(it.key) + "=" + encode(it.value) }
         val connection = URL(TOKEN_ENDPOINT).openConnection() as HttpURLConnection
@@ -212,6 +263,7 @@ class ChatGPTPlanAuthClient(
     companion object {
         const val AUTHORIZATION_ENDPOINT = "https://auth.openai.com/api/accounts/authorize"
         const val TOKEN_ENDPOINT = "https://auth.openai.com/api/accounts/oauth/token"
+        const val OPENID_CONFIGURATION_URL = "https://auth.openai.com/.well-known/openid-configuration"
         const val RESOURCE = "https://api.openai.com/v1"
         const val DYNAMIC_CLIENT_ID = "dynamic_agent_client"
         const val CALLBACK_PATH = "/auth/callback"
