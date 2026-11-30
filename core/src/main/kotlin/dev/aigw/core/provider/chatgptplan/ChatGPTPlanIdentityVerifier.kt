@@ -96,7 +96,9 @@ class ChatGPTPlanIdentityVerifier(
             val keys = JsonParser.parseString(raw).asJsonObject.getAsJsonArray("keys")
             return keys.mapNotNull { element ->
                 val jwk = element.asJsonObject
-                if (jwk.get("kty")?.asString != "RSA" || jwk.get("use")?.asString?.let { it != "sig" } == true) {
+                if (jwk.get("kty")?.asString != "RSA" ||
+                    jwk.get("use")?.asString?.let { it != "sig" } == true ||
+                    jwk.get("alg")?.asString?.let { it != "RS256" } == true) {
                     return@mapNotNull null
                 }
                 val kid = jwk.get("kid")?.asString?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
