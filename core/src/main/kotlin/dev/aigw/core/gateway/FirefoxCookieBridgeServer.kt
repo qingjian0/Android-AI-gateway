@@ -32,7 +32,7 @@ class FirefoxCookieBridgeServer(
         }
 
         if (consumed.get() || failedAttempts.get() >= MAX_FAILED_ATTEMPTS) {
-            return response(Response.Status.GONE, "bridge expired")
+            return response(Response.Status.UNAUTHORIZED, "bridge expired")
         }
         val authorization = session.headers["authorization"].orEmpty()
         if (!constantTimeEquals(authorization, "Bearer $pairingSecret")) {
@@ -44,7 +44,7 @@ class FirefoxCookieBridgeServer(
 
         val contentType = session.headers["content-type"].orEmpty()
         if (!contentType.startsWith("application/json", ignoreCase = true)) {
-            return response(Response.Status.UNSUPPORTED_MEDIA_TYPE, "application/json required")
+            return response(Response.Status.BAD_REQUEST, "application/json required")
         }
 
         val length = session.headers["content-length"]?.toLongOrNull() ?: -1L
