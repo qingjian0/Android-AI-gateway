@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChatGPT Bridge</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; width: 280px; padding: 12px; }
+    input, button { box-sizing: border-box; width: 100%; padding: 9px; margin: 6px 0; }
+    #status { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <strong>Android AI Gateway</strong>
+  <p>Enter the one-time pairing code shown in the Android app.</p>
+  <input id="code" type="password" autocomplete="off" placeholder="One-time pairing code">
+  <button id="send">Send ChatGPT session</button>
+  <p id="status" role="status">Only the ChatGPT session cookie is sent, after you tap the button.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
