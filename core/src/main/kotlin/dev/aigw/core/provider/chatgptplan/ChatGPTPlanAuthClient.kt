@@ -150,12 +150,16 @@ class ChatGPTPlanAuthClient(
     fun refresh(clientId: String, refreshToken: String): TokenSet {
         require(clientId.isNotBlank() && clientId != DYNAMIC_CLIENT_ID)
         require(refreshToken.isNotBlank())
-        return tokenRequest(linkedMapOf(
+        val rotated = tokenRequest(linkedMapOf(
             "grant_type" to "refresh_token",
             "client_id" to clientId,
             "refresh_token" to refreshToken,
             "resource" to RESOURCE,
         ))
+        require(rotated.refreshToken.isNotBlank()) {
+            "Refresh response did not include the replacement refresh_token"
+        }
+        return rotated
     }
 
     private fun tokenRequest(form: Map<String, String>): TokenSet {
