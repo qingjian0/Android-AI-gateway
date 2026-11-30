@@ -70,7 +70,7 @@ class ChatGPTPlanIdentityVerifier(
             subject = subject,
             email = claims.string("email"),
             emailVerified = claims.get("email_verified")?.takeIf { !it.isJsonNull }?.asBoolean ?: false,
-            name = claims.string("name),
+            name = claims.string("name"),
         )
     }
 
