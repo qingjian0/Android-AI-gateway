@@ -14,7 +14,7 @@ class ChatGPTPlanAuthClientTest {
         val attempt = client.newAttempt(54321, host)
         val url = client.buildAuthorizationUrl(attempt, "Android AI Gateway")
         assertTrue(url.startsWith(ChatGPTPlanAuthClient.AUTHORIZATION_ENDPOINT))
-        assertTrue(url.contains("client_id=dynamic_client"))
+        assertTrue(url.contains("client_id=dynamic_agent_client"))
         assertTrue(url.contains("127.0.0.1%3A54321%2Fauth%2Fcallback"))
         assertTrue(url.contains("ext_agent_host_id=urn%3Auuid%3A"))
         assertTrue(url.contains("code_challenge_method=S256"))
