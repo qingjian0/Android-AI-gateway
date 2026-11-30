@@ -127,4 +127,4 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 - `ProviderAccount.secret` 是 provider 私有 JSON，账号池无需改 schema；Android 主存储已有 Keystore 加密路径。
 - `ProviderBootstrap` 是 core Provider 登记点。
 
-本分支已新增独立的 `ChatGPTPlanAuthClient` 协议层和基础单元测试，覆盖动态注册 URL、loopback callback、state 校验和复用签发 client ID。尚未新增可注册的 Kotlin Provider、UI、JWKS 验证、Responses API 适配，也尚未运行构建或真机测试。原因是本轮 GitHub 工具只提供远端文件读取/提交，没有本地工作区或构建执行环境；在未完整读取 UI 注册/账号流程和协议实现文件前直接拼接代码会有破坏现有登录链的风险。后续实现必须逐项完成上面的验收清单，不能把本规范当成功能交付。
+本分支已新增独立的 `ChatGPTPlanAuthClient` 协议层、`ChatGPTPlanIdentityVerifier`（RS256/JWKS、iss/aud/exp/iat/nbf/nonce）和基础 OAuth 单元测试。尚未新增可注册的 Kotlin Provider、UI、账号加密存储接线、Responses API 适配，也尚未运行构建或真机测试。原因是本轮 GitHub 工具只提供远端文件读取/提交，没有本地工作区或构建执行环境；在未完整读取 UI 注册/账号流程和协议实现文件前直接拼接代码会有破坏现有登录链的风险。后续实现必须逐项完成上面的验收清单，不能把本规范当成功能交付。
