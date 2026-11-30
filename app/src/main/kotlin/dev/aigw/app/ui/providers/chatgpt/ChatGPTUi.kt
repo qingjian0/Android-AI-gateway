@@ -145,7 +145,7 @@ object ChatGPTUi : ProviderUi {
             if (pairingCode.isNotEmpty()) {
                 SelectionContainer {
                     Text(
-                        "一次性配对码：$" + "{pairingCode}",
+                        "一次性配对码：${pairingCode}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
