@@ -18,7 +18,13 @@ button.addEventListener("click", async () => {
     const cookies = await browser.cookies.getAll({ url: "https://chatgpt.com/" });
     const sessionCookies = cookies
       .filter(cookie => cookie.name === SESSION_COOKIE || cookie.name.startsWith(SESSION_COOKIE + "."))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => {
+        const chunk = name => {
+          const suffix = name.slice(SESSION_COOKIE.length + 1);
+          return /^\\d+$/.test(suffix) ? Number(suffix) : -1;
+        };
+        return chunk(a.name) - chunk(b.name);
+      });
 
     if (sessionCookies.length === 0) {
       throw new Error("No ChatGPT session found. Sign in to chatgpt.com in Firefox first.");
