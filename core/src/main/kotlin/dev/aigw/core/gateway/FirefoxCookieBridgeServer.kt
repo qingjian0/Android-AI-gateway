@@ -43,7 +43,7 @@ class FirefoxCookieBridgeServer(
         val authorization = session.headers["authorization"].orEmpty()
         if (!constantTimeEquals(authorization, "Bearer $pairingSecret")) {
             if (failedAttempts.incrementAndGet() >= MAX_FAILED_ATTEMPTS) {
-                return response(Response.Status.GONE, "bridge expired")
+                return response(Response.Status.UNAUTHORIZED, "bridge expired")
             }
             return response(Response.Status.UNAUTHORIZED, "invalid pairing code")
         }
