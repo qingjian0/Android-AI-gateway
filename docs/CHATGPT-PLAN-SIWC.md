@@ -88,8 +88,10 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 
 ## 5. Responses API 供应商边界
 
-- 仅调用 `https://api.openai.com/v1/responses`，Bearer 使用当前有效 access token。
-- 请求按官方 ChatGPT Plan Usage 约束构造，至少使用 `store:false`、`stream:true`；具体支持字段、模型目录和 SSE 事件映射必须按官方 Models and inference 文档及实际响应验证，不能直接假定 Codex 私有端点协议完全相同。
+- 模型目录必须从 `GET https://api.openai.com/v1/models` 读取，使用当前 profile 的 Bearer token；仅展示 `visibility == list` 的模型，并以 `slug` 作为模型 ID、`display_name` 作为名称。切换账号后重新拉取。
+- 仅调用 `POST https://api.openai.com/v1/responses`，Bearer 使用当前有效 access token；每次请求强制 `store:false`、`stream:true`，`input` 必须是包含本轮所需上下文的数组。成功必须收到 `response.completed`，不能把连接结束或 `response.incomplete` 当作成功。
+- Preview 明确不支持 `background`、`conversation`、`max_output_tokens`、`max_tool_calls`、`metadata`、`moderation`、`multi_agent`、`prompt`、`prompt_cache_retention`、`safety_identifier`、`temperature`、`top_logprobs`、`top_p`、`truncation`、`user`、`previous_response_id`（HTTP）；`system` role message 也不接受，应使用 `instructions` 或 developer message。Image generation、File Search、Code Interpreter、native computer use、hosted MCP/connectors、tool_search、audio/video、Files upload 和 transcription API 不在当前 Plan Usage preview 支持范围内。
+- 不能直接复用 Codex 私有端点协议。请求映射必须剔除不支持字段，流处理必须识别 `response.output_text.delta`、`response.failed`、`response.incomplete`、`response.completed`，并保留结构化错误码。
 - `:core` Provider 对外仍保持 OpenAI request in / OpenAI response out；Responses SSE 转换封装在 `chatgpt-plan` Provider 内。
 - 若官方没有承诺某个模型或参数可用，模型目录不得凭空宣称支持。请求失败应保留上游错误类别，不能把权限不足当成普通模型错误换号。
 - 未取得 `chatgpt.tokens.use.direct` 时可以展示已验证的身份信息，但不应把该账号暴露为可推理账号。
