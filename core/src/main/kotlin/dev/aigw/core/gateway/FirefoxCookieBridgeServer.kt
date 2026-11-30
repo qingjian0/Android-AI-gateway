@@ -27,7 +27,13 @@ class FirefoxCookieBridgeServer(
     }
 
     override fun serve(session: IHTTPSession): Response {
-        if (session.method != Method.POST || session.uri != PATH) {
+        if (session.uri != PATH) {
+            return response(Response.Status.NOT_FOUND, "not found")
+        }
+        if (session.method == Method.OPTIONS) {
+            return response(Response.Status.OK, "")
+        }
+        if (session.method != Method.POST) {
             return response(Response.Status.NOT_FOUND, "not found")
         }
 
@@ -81,7 +87,12 @@ class FirefoxCookieBridgeServer(
     }
 
     private fun response(status: Response.IStatus, message: String): Response =
-        newFixedLengthResponse(status, "text/plain; charset=utf-8", message)
+        newFixedLengthResponse(status, "text/plain; charset=utf-8", message).apply {
+            addHeader("Access-Control-Allow-Origin", "*")
+            addHeader("Access-Control-Allow-Methods", "POST, OPTIONS")
+            addHeader("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            addHeader("Cache-Control", "no-store")
+        }
 
     private fun constantTimeEquals(actual: String, expected: String): Boolean {
         val a = actual.toByteArray(StandardCharsets.UTF_8)
