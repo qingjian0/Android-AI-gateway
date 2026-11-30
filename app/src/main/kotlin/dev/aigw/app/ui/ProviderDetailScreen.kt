@@ -46,7 +46,12 @@ fun ProviderDetailScreen(
 ) {
     val ui = remember(providerId) { ProviderUiRegistry.require(providerId) }
     val info = state.providerOf(providerId)
-    val accounts = state.accountsOf(providerId)
+    // GPT 网页会话与 Codex 共用入口，但账号凭证和请求路由仍分开保存。
+    val accounts = if (providerId == "chatgpt") {
+        state.accounts.filter { it.providerId == "chatgpt" || it.providerId == "chatgpt-web" }
+    } else {
+        state.accountsOf(providerId)
+    }
 
     // 缓存回调集合：30+ 个 lambda 每次重组重建会让账号卡片永远无法跳过重组。
     // creditPacks/taskLists 随 state 变化，用 rememberUpdatedState 读取最新值。
