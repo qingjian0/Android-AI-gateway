@@ -3,6 +3,8 @@ package dev.aigw.core.gateway
 import com.google.gson.JsonParser
 import fi.iki.elonen.NanoHTTPD
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * One-shot localhost receiver for the optional Firefox Android extension.
@@ -17,6 +19,9 @@ class FirefoxCookieBridgeServer(
     private val onCookie: (String) -> Boolean,
 ) : NanoHTTPD("127.0.0.1", port) {
 
+    private val failedAttempts = AtomicInteger(0)
+    private val consumed = AtomicBoolean(false)
+
     fun startServer() {
         start(SOCKET_READ_TIMEOUT_MS, false)
     }
@@ -26,8 +31,14 @@ class FirefoxCookieBridgeServer(
             return response(Response.Status.NOT_FOUND, "not found")
         }
 
+        if (consumed.get() || failedAttempts.get() >= MAX_FAILED_ATTEMPTS) {
+            return response(Response.Status.GONE, "bridge expired")
+        }
         val authorization = session.headers["authorization"].orEmpty()
         if (!constantTimeEquals(authorization, "Bearer $pairingSecret")) {
+            if (failedAttempts.incrementAndGet() >= MAX_FAILED_ATTEMPTS) {
+                return response(Response.Status.GONE, "bridge expired")
+            }
             return response(Response.Status.UNAUTHORIZED, "invalid pairing code")
         }
 
@@ -59,9 +70,10 @@ class FirefoxCookieBridgeServer(
             }
 
             if (onCookie(cookie)) {
+                consumed.set(true)
                 response(Response.Status.OK, "imported")
             } else {
-                response(Response.Status.UNPROCESSABLE_CONTENT, "account import failed")
+                response(Response.Status.BAD_REQUEST, "account import failed")
             }
         } catch (_: Exception) {
             response(Response.Status.BAD_REQUEST, "invalid request")
@@ -84,6 +96,7 @@ class FirefoxCookieBridgeServer(
         const val PATH = "/v1/chatgpt-cookie"
         const val SESSION_COOKIE = "__Secure-next-auth.session-token"
         const val MAX_BODY_BYTES = 16 * 1024
+        const val MAX_FAILED_ATTEMPTS = 5
         const val SOCKET_READ_TIMEOUT_MS = 5_000
     }
 }
