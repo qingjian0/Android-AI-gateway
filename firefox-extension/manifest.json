@@ -6,7 +6,7 @@
   "permissions": [
     "cookies",
     "https://chatgpt.com/*",
-    "http://127.0.0.1:18765/*"
+    "http://127.0.0.1/*"
   ],
   "browser_action": {
     "default_title": "Send ChatGPT session",
