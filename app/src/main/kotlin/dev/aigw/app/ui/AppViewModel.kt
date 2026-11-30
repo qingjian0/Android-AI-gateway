@@ -1262,7 +1262,13 @@ class AppViewModel(
                     // 先拉起前台服务再开浏览器：回调端口在本进程里，进程若被判 idle 冻结，
                     // 授权结果就只能挂在 listen backlog 里没人应答（浏览器一直转圈）
                     LoginWaitService.start(app)
-                    if (!openLoginPage(ticket.loginUrl)) {
+                    // ChatGPT 使用独立系统浏览器，复用浏览器 Cookie；其它供应商保持原有 Custom Tabs 行为。
+                    val opened = if (providerId == "chatgpt") {
+                        openBrowser(ticket.loginUrl)
+                    } else {
+                        openLoginPage(ticket.loginUrl)
+                    }
+                    if (!opened) {
                         LoginWaitService.stop(app)
                         _state.value = _state.value.copy(notice = "没有可用的浏览器，无法打开登录页")
                         return@fold
