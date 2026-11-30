@@ -1437,6 +1437,7 @@ class AppViewModel(
      */
     fun startFirefoxCookieBridge(onReady: (String) -> Unit) {
         viewModelScope.launch {
+            firefoxBridgeTimeout?.cancel()
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     firefoxBridgeServer?.stop()
@@ -1450,6 +1451,13 @@ class AppViewModel(
                         val outcome = engine.importAccountJson("chatgpt-web", cookie)
                         if (outcome.ok) {
                             viewModelScope.launch(Dispatchers.Main.immediate) {
+                                delay(500)
+                                firefoxBridgeTimeout?.cancel()
+                                withContext(Dispatchers.IO) {
+                                    firefoxBridgeServer?.stop()
+                                    firefoxBridgeServer = null
+                                }
+                                LoginWaitService.stop(app)
                                 _state.value = _state.value.copy(notice = "Firefox ChatGPT 会话已导入")
                                 refresh()
                             }
