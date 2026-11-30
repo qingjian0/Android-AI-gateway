@@ -72,6 +72,7 @@ fun ProviderDetailScreen(
                 }
             },
             onImport = { id, raw -> viewModel.importCredentials(id, raw) },
+            onStartFirefoxBridge = { onReady -> viewModel.startFirefoxCookieBridge(onReady) },
             onAddCustomAccount = { id, nickname, apiKey, models -> viewModel.addCustomAccount(id, nickname, apiKey, models) },
             onRenameAccount = { id, uid, nickname -> viewModel.renameAccount(id, uid, nickname) },
             accountApiKeyOf = { id, uid -> viewModel.accountApiKey(id, uid) },
