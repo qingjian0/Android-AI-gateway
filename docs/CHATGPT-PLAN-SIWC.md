@@ -23,7 +23,7 @@
 
 ### 首次注册
 
-1. 为本安装生成并持久化稳定的 `ext_agent_host_id`。UUIDv4 格式可用：`urn:uuid:<uuid>`。不要用邮箱、账号 ID 或其他个人信息。
+1. 为本安装生成并持久化稳定的 `ext_agent_host_id`。优先使用 RFC 9278 JWK thumbprint URI（由本机公钥派生）；UUIDv4 URI `urn:uuid:<uuid>` 也是官方支持的替代格式。不要用邮箱、账号 ID 或其他个人信息。
 2. 每次授权生成全新的 `state`、OIDC `nonce`、PKCE verifier（S256）。
 3. 先启动 loopback listener，再打开系统浏览器。回调 URI 使用：
    - scheme：`http`
@@ -80,11 +80,11 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 ## 4. Refresh 与凭证存储
 
 - Access token 文档标示有效期约 1 小时；refresh token 约 30 天，成功刷新会返回替换后的 refresh token。
-- Refresh 请求使用官方文档规定的 `grant_type=refresh_token` 流程；刷新成功后将 access token、expires、granted scopes、refresh token 作为一个原子凭证版本保存。
+- Refresh 使用 `application/x-www-form-urlencoded` POST 到 `https://auth.openai.com/api/accounts/oauth/token`，字段为 `grant_type=refresh_token`、已签发的 `client_id`、当前 `refresh_token`、`resource=https://api.openai.com/v1`；省略 scope 以保留原授权。刷新成功后将 access token、expires、granted scopes、替换后的 refresh token 作为一个原子凭证版本保存。
 - 若响应返回新 refresh token，必须立即替换旧值；绝不能只更新 access token。
 - 刷新失败、撤销或 scope 不再包含 direct-use 时，应将账号标为需要重新授权/不可用于推理，不得无限重试或静默回退到旧 refresh token。
 - Android 端必须复用现有 Keystore 加密存储；host ID 属于安装标识，可单独持久化，不是认证凭证。
-- 账号删除/退出应清理该 profile 的 token 与缓存；若官方提供撤销流程，按官方规范调用。不能把退出登录误认为已撤销上游授权。
+- 退出时从 `https://auth.openai.com/.well-known/openid-configuration` 读取 `revocation_endpoint`，以 form POST 发送 `token=<refresh_token>`、`token_type_hint=refresh_token`、签发的 `client_id`。确认撤销后清理本地 token；网络失败/5xx 时保留必要信息并退避重试，若用户选择仅本地退出，应明确说明远端撤销未确认。撤销 session 不会删除 client registration。
 
 ## 5. Responses API 供应商边界
 
@@ -127,4 +127,4 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 - `ProviderAccount.secret` 是 provider 私有 JSON，账号池无需改 schema；Android 主存储已有 Keystore 加密路径。
 - `ProviderBootstrap` 是 core Provider 登记点。
 
-本分支当前只提交了这份协议与验收规范。尚未新增 Kotlin Provider、UI、JWKS 验证、Responses API 适配，也尚未运行构建或真机测试。原因是本轮 GitHub 工具只提供远端文件读取/提交，没有本地工作区或构建执行环境；在未完整读取 UI 注册/账号流程和协议实现文件前直接拼接代码会有破坏现有登录链的风险。后续实现必须逐项完成上面的验收清单，不能把本规范当成功能交付。
+本分支已新增独立的 `ChatGPTPlanAuthClient` 协议层和基础单元测试，覆盖动态注册 URL、loopback callback、state 校验和复用签发 client ID。尚未新增可注册的 Kotlin Provider、UI、JWKS 验证、Responses API 适配，也尚未运行构建或真机测试。原因是本轮 GitHub 工具只提供远端文件读取/提交，没有本地工作区或构建执行环境；在未完整读取 UI 注册/账号流程和协议实现文件前直接拼接代码会有破坏现有登录链的风险。后续实现必须逐项完成上面的验收清单，不能把本规范当成功能交付。
