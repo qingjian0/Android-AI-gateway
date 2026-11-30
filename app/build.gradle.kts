@@ -110,6 +110,8 @@ dependencies {
 
     // :core 用 implementation 引 gson，不传递；app 里要直接构造 JsonObject（如动作 payload）
     implementation("com.google.code.gson:gson:2.15.0")
+    // Firefox bridge receiver exposes NanoHTTPD as its base type from :core.
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.core:core-ktx:1.15.0")
