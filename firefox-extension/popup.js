@@ -21,7 +21,7 @@ button.addEventListener("click", async () => {
       .sort((a, b) => {
         const chunk = name => {
           const suffix = name.slice(SESSION_COOKIE.length + 1);
-          return /^\\d+$/.test(suffix) ? Number(suffix) : -1;
+          return /^\d+$/.test(suffix) ? Number(suffix) : -1;
         };
         return chunk(a.name) - chunk(b.name);
       });
@@ -30,7 +30,13 @@ button.addEventListener("click", async () => {
       throw new Error("No ChatGPT session found. Sign in to chatgpt.com in Firefox first.");
     }
 
-    const cookie = sessionCookies.map(item => item.name + "=" + item.value).join("; ");
+    // Keep all first-party cookies, as the existing WebView importer does; place
+    // numbered session-token chunks first and preserve their numeric order.
+    const sessionNames = new Set(sessionCookies.map(item => item.name));
+    const orderedCookies = sessionCookies.concat(
+      cookies.filter(item => !sessionNames.has(item.name))
+    );
+    const cookie = orderedCookies.map(item => item.name + "=" + item.value).join("; ");
     statusNode.textContent = "Sending session to the Android app…";
     const response = await fetch(BRIDGE_URL, {
       method: "POST",
