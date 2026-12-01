@@ -71,21 +71,42 @@ class ChatGPTPlanProvider(
     }
 
     override fun completeCallback(callbackUrl: String): ProviderAccount {
+        val pending = consumePendingAttempt()
+        val attempt = pending.attempt
+        val issuedAndCode = authClient.validateCallback(attempt, authClient.parseCallback(callbackUrl))
+        return completeCodeExchange(attempt, issuedAndCode.first, issuedAndCode.second)
+    }
+
+    /** Required by the shared OAuth interface; SIWC first registration needs the full callback URL. */
+    override fun exchangeCode(code: String): ProviderAccount {
+        val pending = consumePendingAttempt()
+        val attempt = pending.attempt
+        val clientId = attempt.expectedClientId
+            ?: throw IllegalStateException("SIWC 首次动态注册必须使用完整 loopback 回调，不能只传 code")
+        return completeCodeExchange(attempt, clientId, code)
+    }
+
+    private fun consumePendingAttempt(): PendingAttempt {
         val pending = pendingAttempt ?: throw IllegalStateException("SIWC 登录会话已失效，请重新发起登录")
         pendingAttempt = null
         require(nowMillis() - pending.createdAtMillis <= LOGIN_TTL_MS) {
             "SIWC 登录会话已超时，请重新发起登录"
         }
-        val attempt = pending.attempt
-        val issuedAndCode = authClient.validateCallback(attempt, authClient.parseCallback(callbackUrl))
-        val clientId = issuedAndCode.first
+        return pending
+    }
+
+    private fun completeCodeExchange(
+        attempt: ChatGPTPlanAuthClient.Attempt,
+        clientId: String,
+        code: String,
+    ): ProviderAccount {
         // Persist the OpenAI-issued client ID before code exchange; reuse it on future authorizations.
-        store.write(ISSUED_CLIENT_PREFIX + digest(clientId), clientId)
+        store.write(CLIENT_ID_KEY, clientId)
         store.flush()
 
         val tokens = authClient.exchangeCode(
             clientId = clientId,
-            code = issuedAndCode.second,
+            code = code,
             verifier = attempt.pkce.verifier,
             redirectUri = attempt.redirectUri,
         )
@@ -102,7 +123,7 @@ class ChatGPTPlanProvider(
         }
         return ProviderAccount(
             providerId = id,
-            uid = digest(identity.subject + "|" + clientId),
+            uid = identity.subject + ":" + clientId,
             nickname = nickname,
             secret = credential.toJson(),
         )
