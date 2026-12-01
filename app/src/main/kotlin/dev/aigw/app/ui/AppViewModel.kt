@@ -1261,11 +1261,11 @@ class AppViewModel(
      * 浏览器完成登录后由网关接住回调并落池；WorkBuddy 没有本地回调，
      * 返回轮询用的 state，由 [pollDeviceLogin] 换取 token。
      */
-    fun beginBrowserLogin(providerId: String, region: String = "") {
+    fun beginBrowserLogin(providerId: String, region: String = "", accountUid: String? = null) {
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = "正在准备登录")
             val result = withContext(Dispatchers.IO) {
-                runCatching { engine.beginBrowserLogin(providerId, region) }
+                runCatching { engine.beginBrowserLogin(providerId, region, accountUid) }
             }
             _state.value = _state.value.copy(busy = "")
             result.fold(
