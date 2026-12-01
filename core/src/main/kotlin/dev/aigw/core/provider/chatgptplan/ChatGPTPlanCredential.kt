@@ -18,6 +18,7 @@ data class ChatGPTPlanCredential(
     val name: String,
     val accessToken: String,
     val refreshToken: String,
+    val idToken: String,
     val expiresAtMillis: Long,
     val scopes: Set<String>,
     val earliestRefreshAt: String? = null,
@@ -40,6 +41,7 @@ data class ChatGPTPlanCredential(
         addProperty("email", email)
         addProperty("name", name)
         addProperty("access_token", accessToken)
+        addProperty("id_token", idToken)
         addProperty("refresh_token", refreshToken)
         addProperty("expires_at", expiresAtMillis)
         add("scopes", JsonArray().apply { scopes.sorted().forEach { add(it) } })
@@ -58,6 +60,7 @@ data class ChatGPTPlanCredential(
         return copy(
             accessToken = tokenSet.accessToken,
             refreshToken = tokenSet.refreshToken,
+            idToken = tokenSet.idToken.ifBlank { idToken },
             expiresAtMillis = if (tokenSet.expiresIn > 0L) nowMillis + tokenSet.expiresIn * 1000L else 0L,
             scopes = refreshedScopes,
             earliestRefreshAt = tokenSet.earliestRefreshAt ?: earliestRefreshAt,
@@ -81,6 +84,7 @@ data class ChatGPTPlanCredential(
             require(identity.subject.isNotBlank()) { "Verified SIWC identity has no subject" }
             require(tokenSet.accessToken.isNotBlank()) { "SIWC token response has no access_token" }
             require(tokenSet.refreshToken.isNotBlank()) { "SIWC token response has no refresh_token" }
+            require(tokenSet.idToken.isNotBlank()) { "SIWC token response has no id_token" }
             return ChatGPTPlanCredential(
                 issuedClientId = issuedClientId,
                 subject = identity.subject,
@@ -88,6 +92,7 @@ data class ChatGPTPlanCredential(
                 name = identity.name,
                 accessToken = tokenSet.accessToken,
                 refreshToken = tokenSet.refreshToken,
+                idToken = tokenSet.idToken,
                 expiresAtMillis = if (tokenSet.expiresIn > 0L) nowMillis + tokenSet.expiresIn * 1000L else 0L,
                 scopes = tokenSet.scopes,
                 earliestRefreshAt = tokenSet.earliestRefreshAt,
@@ -110,6 +115,7 @@ data class ChatGPTPlanCredential(
                 name = obj.get("name")?.asString.orEmpty(),
                 accessToken = obj.get("access_token")?.asString.orEmpty(),
                 refreshToken = obj.get("refresh_token")?.asString.orEmpty(),
+                idToken = obj.get("id_token")?.asString.orEmpty(),
                 expiresAtMillis = obj.get("expires_at")?.asLong ?: 0L,
                 scopes = scopes,
                 earliestRefreshAt = obj.get("earliest_refresh_at")?.takeUnless { it.isJsonNull }?.asString,
@@ -117,8 +123,8 @@ data class ChatGPTPlanCredential(
                 require(it.issuedClientId.isNotBlank() && it.issuedClientId != ChatGPTPlanAuthClient.DYNAMIC_CLIENT_ID) {
                     "SIWC credential has no valid issued client ID"
                 }
-                require(it.subject.isNotBlank() && it.accessToken.isNotBlank()) {
-                    "SIWC credential is missing its identity or access token"
+                require(it.subject.isNotBlank() && it.accessToken.isNotBlank() && it.idToken.isNotBlank()) {
+                    "SIWC credential is missing its identity or required tokens"
                 }
             }
         }
