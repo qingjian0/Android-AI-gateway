@@ -55,7 +55,14 @@ class ChatGPTPlanProviderTest {
             emailVerified = true,
             name = "Test",
         )
-        val scopes = setOf("openid", "profile", "email", "offline_access", "resource.invoke", ChatGPTPlanAuthClient.PLAN_SCOPE)
+        val scopes = setOf(
+            "openid",
+            "profile",
+            "email",
+            "offline_access",
+            "resource.invoke",
+            ChatGPTPlanAuthClient.PLAN_SCOPE,
+        )
         val token = ChatGPTPlanAuthClient.TokenSet(
             accessToken = "access",
             refreshToken = "refresh",
