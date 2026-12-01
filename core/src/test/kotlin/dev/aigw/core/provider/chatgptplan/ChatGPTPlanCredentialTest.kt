@@ -138,4 +138,15 @@ class ChatGPTPlanCredentialTest {
         )
         assertFalse(original.withRefresh(explicitReducedScope, 3_000L).canUsePlan)
     }
+    @Test
+    fun directUseScopeWithoutResourceInvokeIsNotEnough() {
+        val original = ChatGPTPlanCredential.fromVerifiedIdentity(
+            "oaiapp_issued",
+            identity,
+            tokenSet(scopes = setOf("openid", ChatGPTPlanAuthClient.PLAN_SCOPE)),
+            1_000L,
+        )
+        assertFalse(original.canUsePlan)
+    }
+
 }
