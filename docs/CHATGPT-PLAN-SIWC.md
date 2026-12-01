@@ -13,6 +13,30 @@
 
 这不是读取 ChatGPT 对话历史，也不是 OpenAI API Key。只有用户实际授予 `chatgpt.tokens.use.direct` 时，才能启用 Plan Usage 推理；身份登录成功本身不等于取得推理权限。
 
+
+
+## 1.1 与 ChatGPT Android App 会话凭证严格隔离（实测后补充）
+
+项目中存在两类完全不同的凭证，**不得合并、互换或共用刷新逻辑**：
+
+| 凭证族 | 来源 / 授权方 | 目标资源 | 主要用途 |
+|---|---|---|---|
+| ChatGPT App Session | ChatGPT Android App 的 Auth0 会话存储 | `chatgpt.com/backend-api/*` | App 会话身份及已实测可访问的 Backend API |
+| SIWC Dynamic Client | `auth.openai.com` 的 Sign in with ChatGPT 动态注册 | `https://api.openai.com/v1` | 官方 SIWC 授权的 Responses API / Plan Usage |
+
+两类凭证必须分别保存 issuer、client ID、subject、resource/audience、scope、token 与刷新状态。禁止把 App Session 的 refresh token 交给 SIWC token endpoint，反之亦然；禁止把两类 token 放在同一个 provider/account namespace 中。
+
+### Scope 判定规则
+
+- SIWC Plan Usage 权限只根据**该 SIWC 授权事务对应的 token response 中实际授予的 `scope`** 判断；必须包含 `chatgpt.tokens.use.direct`。
+- App Session JWT 中的 `scp` 是另一套会话声明。即使它没有 `chatgpt.tokens.use.direct`，也不能单独作为 SIWC 授权响应的证据；也不能因 App Session 的 Backend API 返回 200 就推断 SIWC Responses API 可用。
+- App Session 的 `/backend-api/me`、`/backend-api/models` 成功，只证明对应 App Session 可访问这两个端点。不能推断 conversation、Responses API 或其他 Backend API 端点可用。
+- `plan_type=free` 是账号计划信息，不是 API scope，也不构成 API 权限判断条件。
+
+### Refresh token 规则
+
+每个凭证族必须由自己的授权客户端刷新，并独立原子保存返回的 replacement refresh token。旧 token 一旦轮换成功即不得再使用。遇到 `401 invalid_refresh_token` 时停止盲目重试，标记该凭证需要重新授权/从可信的当前存储重新提取；不得用另一凭证族的 refresh token 兜底。
+
 ## 2. 官方 OAuth 合同（不可猜测或复用旧参数）
 
 官方文档：
