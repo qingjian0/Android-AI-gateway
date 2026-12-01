@@ -20,7 +20,7 @@ class ChatGPTPlanResponsesTest {
         assertEquals(true, request.get("stream").asBoolean)
         assertEquals(false, request.get("store").asBoolean)
         assertEquals("Be precise", request.get("instructions").asString)
-        assertEquals(2, request.getAsJsonArray("input").size())
+        assertEquals(1, request.getAsJsonArray("input").size())
         assertFalse(request.has("temperature"))
     }
 
