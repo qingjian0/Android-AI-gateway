@@ -42,10 +42,34 @@ class ChatGPTPlanAuthClientTest {
     @Test
     fun reauthorizationReusesIssuedClientId() {
         val attempt = client.newAttempt(1455, host, "oaiapp_existing")
-        val url = client.buildAuthorizationUrl(attempt, "Android AI Gateway")
+        val url = client.buildAuthorizationUrl(
+            attempt,
+            "Android AI Gateway",
+            idTokenHint = "verified-id-token",
+            loginHint = "user@example.invalid",
+        )
         assertTrue(url.contains("client_id=oaiapp_existing"))
+        assertTrue(url.contains("id_token_hint=verified-id-token"))
+        assertTrue(url.contains("login_hint=user%40example.invalid"))
         assertTrue(!url.contains("agent_name_hint"))
     }
+    @Test
+    fun reauthorizationCallbackMayOmitClientIdButCannotChangeIt() {
+        val attempt = client.newAttempt(1456, host, "oaiapp_existing")
+        val callback = client.parseCallback(
+            "http://127.0.0.1:1456/auth/callback?code=reauth-code&state=" + attempt.state
+        )
+        assertEquals(
+            "oaiapp_existing" to "reauth-code",
+            client.validateCallback(attempt, callback),
+        )
+        val mismatched = client.parseCallback(
+            "http://127.0.0.1:1456/auth/callback?code=bad&state=" +
+                attempt.state + "&client_id=oaiapp_other"
+        )
+        assertFailsWith<IllegalArgumentException> { client.validateCallback(attempt, mismatched) }
+    }
+
     @Test
     fun planUsageRequiresGrantedDirectUseScope() {
         val base = ChatGPTPlanAuthClient.TokenSet(
