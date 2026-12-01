@@ -1,7 +1,6 @@
 package dev.aigw.core.provider.chatgptplan
 
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import dev.aigw.core.provider.AggregatedChatCall
 import dev.aigw.core.provider.AuthKind
 import dev.aigw.core.provider.ChatCall
@@ -20,11 +19,8 @@ import dev.aigw.core.provider.StreamingChatCall
 import dev.aigw.core.provider.UpstreamError
 import dev.aigw.core.provider.isStreamingBody
 import dev.aigw.core.provider.requestedModelOf
-import dev.aigw.core.provider.chatgpt.OpenAiResponses
 import dev.aigw.core.store.KeyValueStore
 import dev.aigw.core.util.HttpSupport
-import dev.aigw.core.util.longOrNull
-import dev.aigw.core.util.newCompletionId
 import dev.aigw.core.util.stringOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -164,7 +160,7 @@ class ChatGPTPlanProvider(
             if (status !in 200..299) {
                 throw IllegalStateException("Plan Usage 模型列表请求失败（HTTP $status）：${upstreamMessage(raw)}")
             }
-            parseModels(raw)
+            ChatGPTPlanResponses.parseModels(raw)
         } finally {
             connection.disconnect()
         }
@@ -181,7 +177,7 @@ class ChatGPTPlanProvider(
         }
         val model = resolveModel(requestedModelOf(openAiBody))
         val payload = try {
-            OpenAiResponses.toResponsesRequest(openAiBody, model)
+            ChatGPTPlanResponses.toResponsesRequest(openAiBody, model)
         } catch (e: Exception) {
             return FailedChatCall(400, errorBody("请求体转换失败：${e.message}"))
         }
@@ -214,7 +210,7 @@ class ChatGPTPlanProvider(
             return FailedChatCall(status, raw)
         }
 
-        val translator = OpenAiResponses.SseTranslator(newCompletionId(), model)
+        val translator = ChatGPTPlanResponses.SseTranslator(model)
         val translated = LineTransformStream(
             source = connection.inputStream,
             transform = { line -> translator.translate(line) },
@@ -318,26 +314,6 @@ class ChatGPTPlanProvider(
     }
 
     private fun issuedClientId(): String? = store.read(CLIENT_ID_KEY)?.takeIf { it.isNotBlank() }
-
-    private fun parseModels(raw: String): List<ProviderModel> {
-        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return emptyList()
-        val items = root.get("data")?.takeIf { it.isJsonArray }?.asJsonArray
-            ?: root.get("models")?.takeIf { it.isJsonArray }?.asJsonArray
-            ?: return emptyList()
-        return items.mapNotNull { element ->
-            if (!element.isJsonObject) return@mapNotNull null
-            val item = element.asJsonObject
-            val visibility = item.stringOrNull("visibility")
-            if (visibility != null && !visibility.equals("list", ignoreCase = true)) return@mapNotNull null
-            val id = item.stringOrNull("id") ?: item.stringOrNull("slug") ?: return@mapNotNull null
-            if (id.isBlank()) return@mapNotNull null
-            ProviderModel(
-                id = id,
-                name = item.stringOrNull("display_name") ?: item.stringOrNull("displayName") ?: id,
-                contextWindow = item.longOrNull("context_window") ?: item.longOrNull("context_length") ?: 0L,
-            )
-        }
-    }
 
     private fun upstreamMessage(body: String): String {
         val root = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return body.take(180)
