@@ -56,13 +56,14 @@ data class ChatGPTPlanCredential(
     fun withRefresh(tokenSet: ChatGPTPlanAuthClient.TokenSet, nowMillis: Long): ChatGPTPlanCredential {
         require(tokenSet.accessToken.isNotBlank()) { "SIWC refresh returned no access_token" }
         require(tokenSet.refreshToken.isNotBlank()) { "SIWC refresh returned no replacement refresh_token" }
-        val refreshedScopes = if (tokenSet.raw.has("scope")) tokenSet.scopes else scopes
+        require(tokenSet.expiresIn > 0L) { "SIWC refresh returned no valid expires_in" }
+        val hasExplicitScope = tokenSet.raw.get("scope")?.takeUnless { it.isJsonNull }?.isJsonPrimitive == true
+        val refreshedScopes = if (hasExplicitScope) tokenSet.scopes else scopes
+        // Keep the previously verified ID token for id_token_hint; refresh-response ID tokens are not
+        // accepted as identity evidence unless independently verified.
         return copy(
             accessToken = tokenSet.accessToken,
             refreshToken = tokenSet.refreshToken,
-            // Keep the previously verified ID token for id_token_hint; a refresh response ID token
-            // is not accepted as identity evidence unless it is independently verified.
-            idToken = idToken,
             expiresAtMillis = if (tokenSet.expiresIn > 0L) nowMillis + tokenSet.expiresIn * 1000L else 0L,
             scopes = refreshedScopes,
             earliestRefreshAt = tokenSet.earliestRefreshAt ?: earliestRefreshAt,
@@ -87,6 +88,7 @@ data class ChatGPTPlanCredential(
             require(tokenSet.accessToken.isNotBlank()) { "SIWC token response has no access_token" }
             require(tokenSet.refreshToken.isNotBlank()) { "SIWC token response has no refresh_token" }
             require(tokenSet.idToken.isNotBlank()) { "SIWC token response has no id_token" }
+            require(tokenSet.expiresIn > 0L) { "SIWC token response has no valid expires_in" }
             return ChatGPTPlanCredential(
                 issuedClientId = issuedClientId,
                 subject = identity.subject,
