@@ -112,7 +112,7 @@ class ChatGPTPlanProvider(
             redirectUri = attempt.redirectUri,
         )
         val identity = identityVerifier.verify(tokens.idToken, clientId, attempt.nonce)
-        store.write(ISSUED_CLIENT_PREFIX + digest(identity.subject), clientId)
+        store.write(ISSUED_CLIENT_PREFIX + digest(identity.subject + "|" + clientId), clientId)
         store.flush()
         val credential = ChatGPTPlanCredential.fromVerifiedIdentity(
             issuedClientId = clientId,
@@ -166,7 +166,7 @@ class ChatGPTPlanProvider(
     override fun resolveModel(requested: String): String {
         val model = requested.trim().removePrefix("models/").trim()
         if (model.isEmpty() || model.equals("auto", ignoreCase = true)) {
-            return modelCache.get()?.models?.firstOrNull()?.id.orEmpty()
+            return ""
         }
         return modelCache.get()?.models?.firstOrNull { it.id.equals(model, ignoreCase = true) }?.id ?: model
     }
@@ -201,8 +201,14 @@ class ChatGPTPlanProvider(
         if (!credential.canUsePlan) {
             return FailedChatCall(403, errorBody("SIWC 授权未包含 ${ChatGPTPlanAuthClient.PLAN_SCOPE}"))
         }
-        val model = resolveModel(requestedModelOf(openAiBody))
-        if (model.isBlank()) return FailedChatCall(400, errorBody("请先从 ChatGPT Plan 模型目录选择模型"))
+        val requestedModel = requestedModelOf(openAiBody)
+        val accountModels = modelCache.get()?.takeIf { it.accountUid == account.uid }?.models.orEmpty()
+        val model = if (requestedModel.isBlank() || requestedModel.equals("auto", ignoreCase = true)) {
+            accountModels.firstOrNull()?.id.orEmpty()
+        } else {
+            resolveModel(requestedModel)
+        }
+        if (model.isBlank()) return FailedChatCall(400, errorBody("请先刷新当前账号的 ChatGPT Plan 模型目录并选择模型"))
         val payload = try {
             ChatGPTPlanResponses.toResponsesRequest(openAiBody, model)
         } catch (e: Exception) {
