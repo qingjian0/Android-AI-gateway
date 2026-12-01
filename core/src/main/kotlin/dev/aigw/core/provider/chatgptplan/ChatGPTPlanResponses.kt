@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dev.aigw.core.provider.ProviderModel
+import dev.aigw.core.util.objOrNull
 import dev.aigw.core.util.stringOrNull
 
 /** OpenAI Chat Completions ⇄ SIWC Plan Usage Responses API adapter. */
@@ -33,7 +34,8 @@ object ChatGPTPlanResponses {
             }
         }
         require(input.size() > 0) { "请求没有可发送的 user/assistant 消息" }
-        require(body.get("tools")?.takeIf { it.isJsonArray }?.asJsonArray?.size() != 0) {
+        val tools = body.get("tools")?.takeIf { it.isJsonArray }?.asJsonArray
+        require(tools == null || tools.size() == 0) {
             "当前 Plan Usage Preview 暂不支持工具定义"
         }
         return JsonObject().apply {
