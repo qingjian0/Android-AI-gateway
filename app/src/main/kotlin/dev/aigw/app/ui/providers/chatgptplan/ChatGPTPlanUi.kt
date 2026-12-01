@@ -51,10 +51,15 @@ object ChatGPTPlanUi : ProviderUi {
                     onClick = { actions.onWebLogin(id, "") },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("在浏览器中登录 ChatGPT")
+                    Text("添加 ChatGPT 账号")
                 }
                 Text(
                     "只有 SIWC token response 明确授予 chatgpt.tokens.use.direct，才会启用 Plan Usage。账号计划档位和 App Session JWT 的 scp 不代表这项授权。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "当前按钮用于注册新账号；已保存账号的定向重新授权和账号切换入口仍在开发中。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
