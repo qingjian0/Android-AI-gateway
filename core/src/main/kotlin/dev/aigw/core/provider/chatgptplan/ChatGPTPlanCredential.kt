@@ -40,7 +40,7 @@ data class ChatGPTPlanCredential(
         addProperty("access_token", accessToken)
         addProperty("refresh_token", refreshToken)
         addProperty("expires_at", expiresAtMillis)
-        add("scopes", JsonArray().apply { scopes.sorted().forEach(::add) })
+        add("scopes", JsonArray().apply { scopes.sorted().forEach { add(it) } })
         earliestRefreshAt?.let { addProperty("earliest_refresh_at", it) }
     }.toString()
 
