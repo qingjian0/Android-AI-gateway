@@ -2,6 +2,7 @@ package dev.aigw.core.provider.chatgptplan
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import dev.aigw.core.provider.AccountAwareLoopbackOAuthSupport
 import dev.aigw.core.provider.AggregatedChatCall
 import dev.aigw.core.provider.AuthKind
 import dev.aigw.core.provider.ChatCall
@@ -40,7 +41,7 @@ class ChatGPTPlanProvider(
     private val store: KeyValueStore,
     private val hooks: ProviderHooks? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
-) : Provider, LoopbackOAuthSupport {
+) : Provider, AccountAwareLoopbackOAuthSupport {
 
     override val id: String get() = ID
     override val displayName: String get() = DISPLAY_NAME
@@ -63,13 +64,24 @@ class ChatGPTPlanProvider(
     private data class PendingAttempt(
         val attempt: ChatGPTPlanAuthClient.Attempt,
         val createdAtMillis: Long,
+        val existingAccount: ProviderAccount?,
     )
     private data class ModelCache(val accountUid: String, val models: List<ProviderModel>, val at: Long)
 
-    override fun buildAuthUrl(): String {
-        val attempt = authClient.newAttempt(CALLBACK_PORT, persistentHostId())
-        pendingAttempt = PendingAttempt(attempt, nowMillis())
-        return authClient.buildAuthorizationUrl(attempt, APP_NAME)
+    override fun buildAuthUrl(account: ProviderAccount?): String {
+        val existingCredential = account?.let(::credentialOf)
+        val attempt = authClient.newAttempt(
+            CALLBACK_PORT,
+            persistentHostId(),
+            existingCredential?.issuedClientId,
+        )
+        pendingAttempt = PendingAttempt(attempt, nowMillis(), account)
+        return authClient.buildAuthorizationUrl(
+            attempt,
+            APP_NAME,
+            idTokenHint = existingCredential?.idToken,
+            loginHint = existingCredential?.email,
+        )
     }
 
     override fun completeCallback(callbackUrl: String): ProviderAccount {
@@ -85,7 +97,7 @@ class ChatGPTPlanProvider(
                 callback.fragment == null
         ) { "SIWC loopback 回调地址与本次授权不匹配" }
         val issuedAndCode = authClient.validateCallback(attempt, authClient.parseCallback(callbackUrl))
-        return completeCodeExchange(attempt, issuedAndCode.first, issuedAndCode.second)
+        return completeCodeExchange(pending, issuedAndCode.first, issuedAndCode.second)
     }
 
     /** Required by the shared OAuth interface; SIWC first registration needs the full callback URL. */
@@ -94,7 +106,7 @@ class ChatGPTPlanProvider(
         val attempt = pending.attempt
         val clientId = attempt.expectedClientId
             ?: throw IllegalStateException("SIWC 首次动态注册必须使用完整 loopback 回调，不能只传 code")
-        return completeCodeExchange(attempt, clientId, code)
+        return completeCodeExchange(pending, clientId, code)
     }
 
     private fun consumePendingAttempt(): PendingAttempt {
@@ -107,10 +119,11 @@ class ChatGPTPlanProvider(
     }
 
     private fun completeCodeExchange(
-        attempt: ChatGPTPlanAuthClient.Attempt,
+        pending: PendingAttempt,
         clientId: String,
         code: String,
     ): ProviderAccount {
+        val attempt = pending.attempt
         // Persist each OpenAI-issued registration ID before exchange; each account keeps its own ID.
         store.write(ISSUED_CLIENT_PREFIX + digest(clientId), clientId)
         store.flush()
@@ -122,6 +135,13 @@ class ChatGPTPlanProvider(
             redirectUri = attempt.redirectUri,
         )
         val identity = identityVerifier.verify(tokens.idToken, clientId, attempt.nonce)
+        val existingAccount = pending.existingAccount
+        if (existingAccount != null) {
+            val previous = credentialOf(existingAccount)
+            require(previous.issuedClientId == clientId && previous.subject == identity.subject) {
+                "重新授权返回的 ChatGPT 身份或 client ID 与所选账号不匹配，原凭证未覆盖"
+            }
+        }
         store.write(ISSUED_CLIENT_PREFIX + digest(identity.subject + "|" + clientId), clientId)
         store.flush()
         val credential = ChatGPTPlanCredential.fromVerifiedIdentity(
@@ -135,14 +155,17 @@ class ChatGPTPlanProvider(
                 "SIWC 身份验证成功，但 token response 未同时授予 resource.invoke 与 chatgpt.tokens.use.direct；账号已保存为不可推理状态",
             )
         }
+        if (existingAccount != null && !credential.canUsePlan) {
+            throw IllegalStateException("重新授权未保留 Plan Usage 权限，原账号凭证保持不变")
+        }
         val nickname = buildString {
             append(identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } })
             if (!credential.canUsePlan) append(" · 无 Plan Usage 权限")
         }
         return ProviderAccount(
             providerId = id,
-            uid = digest(identity.subject + "|" + clientId),
-            nickname = nickname,
+            uid = existingAccount?.uid ?: digest(identity.subject + "|" + clientId),
+            nickname = existingAccount?.nickname ?: nickname,
             secret = credential.toJson(),
         )
     }
