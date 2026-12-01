@@ -1,6 +1,6 @@
 # ChatGPT Plan Usage（Sign in with ChatGPT）Android 集成规范
 
-> 状态：已完成官方协议核对；**尚未实现为可用供应商**。本文是 `feat/chatgpt-plan-siwc` 分支上的实施契约，不能视为功能已上线或已构建验证。
+> 状态：已接入独立 Provider、Custom Tabs + Loopback 登录、SIWC 凭证隔离、模型目录和 Responses SSE 初版。**仍需 CI 成功、真机授权/API 验证及多账号/撤销流程补齐**；不能视为正式发布。
 
 ## 1. 目标与边界
 
@@ -154,3 +154,29 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 - `ProviderBootstrap` 是 core Provider 登记点。
 
 当前分支已新增并登记独立的 `ChatGPTPlanProvider`，并在 Provider UI Registry 登记独立的 `ChatGPTPlanUi`。Provider 使用 Custom Tabs + 127.0.0.1:1456/auth/callback，持久化安装级 host ID、每个动态注册独立保存 OpenAI 签发 client ID，并在换 token 前落盘；ID Token 使用 RS256/JWKS、iss/aud/exp/iat/nbf/nonce 验证。SIWC 凭证单独存入 ProviderAccount.secret（Android 侧沿用现有加密存储），且必须同时具有 `resource.invoke` 与 `chatgpt.tokens.use.direct` 才允许访问 API。已新增 Responses 请求/SSE 适配：强制 `store:false`、`stream:true`，只把明确 `visibility=list` 且有 `slug` 的模型加入目录；只支持文本消息，暂不支持 function tools、图片/音频/视频。非流式调用必须收到 `response.completed` 才返回成功；incomplete、failed、断流不会伪装成成功。刷新使用每个账号的 issued client ID，并要求原子替换 refresh token。仍需完成 Android 真机 Custom Tabs/Loopback 端到端验证、多账号重授权身份绑定、错误/取消/断流回归和最新提交的 CI 构建验证；本规范的验收清单尚未全部完成。
+
+
+## 7. 当前代码实现状态（2026-12-01）
+
+已在 `feat/chatgpt-account-boundaries` 分支接入初版：
+
+- Provider ID 为 `chatgpt-plan`，与 `chatgpt`（Codex）及 `chatgpt-web` 独立登记。
+- 使用独立 loopback 端口 `1456` 和 `/auth/callback`；由现有 GatewayEngine 启动监听，App 侧复用 Custom Tabs 与 LoginWaitService。
+- 安装级 `ext_agent_host_id` 使用持久化 UUID URI；首次动态注册返回的 OpenAI issued client ID 在 code exchange 前写入加密 KeyValueStore，后续授权复用。
+- OAuth pending transaction 在内存中保存 state、nonce、PKCE verifier，并有一次性消费和超时检查；ID Token 验证 issuer、audience、azp、exp、iat、nbf、nonce 与 JWKS 签名。
+- ProviderAccount secret 带有明确 credential type、issuer、resource、issued client ID、subject、scope 和独立 refresh token。拒绝把 App Session/Codex 凭证导入此 provider。
+- Plan Usage 可用性同时要求 SIWC token response scope 包含 `resource.invoke` 和 `chatgpt.tokens.use.direct`；账号计划类型与 App Session JWT `scp` 不参与判断。
+- Refresh 使用 SIWC issued client ID；成功必须拿到 replacement refresh token，并通过 `onAccountUpdated` 写回完整的新凭证；明确缩减 scope 时不再开放 Plan Usage。
+- 模型列表使用 `ChatGPTPlanResponses.parseModels`，只暴露 `visibility=list` 且有 `slug` 的模型；缓存按账号 UID 隔离。
+- Responses 请求使用独立 `ChatGPTPlanResponses` adapter：仅支持文本消息，剔除 preview 不支持字段，强制 `stream=true` / `store=false`；流必须收到 `response.completed` 才算成功，incomplete/failed 会转换为错误帧。
+- 已新增独立 Provider UI，不更改现有 Codex / ChatGPT 网页登录界面。
+
+当前仍未完成或尚未验证：
+
+1. 多账号的 issued client ID / identity hint 绑定与重新授权流程尚未完成；当前先按安装级 host/client registration 处理，不能宣称多工作区隔离已验收。
+2. 远端 refresh-token revocation 和 UI 注销流程尚未接入。
+3. SIWC 授权、真实模型目录、Responses 请求及刷新轮换尚未在用户设备完成端到端验证。
+4. 必须以最新分支 SHA 对应的 GitHub Actions 全部成功（静态检查、单元测试、Release 打包）为准；早期提交的失败运行不能代表当前 head。
+5. 不支持 Plan Usage Preview 未开放的工具、图片、音频、视频、Files 等能力；当前 Provider UI 也不应暗示这些能力可用。
+
+因此这是一版可继续联调的代码接入，不是已经验证可用的最终功能。
