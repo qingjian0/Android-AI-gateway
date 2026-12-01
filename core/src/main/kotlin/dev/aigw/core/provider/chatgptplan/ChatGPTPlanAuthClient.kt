@@ -46,7 +46,7 @@ class ChatGPTPlanAuthClient(
         val earliestRefreshAt: String?,
         val raw: JsonObject,
     ) {
-        val canUsePlan: Boolean get() = PLAN_SCOPE in scopes
+        val canUsePlan: Boolean get() = PLAN_SCOPE in scopes && RESOURCE_INVOKE_SCOPE in scopes
     }
 
     fun newAttempt(port: Int, hostId: String, issuedClientId: String? = null): Attempt {
@@ -268,6 +268,7 @@ class ChatGPTPlanAuthClient(
         const val DYNAMIC_CLIENT_ID = "dynamic_agent_client"
         const val CALLBACK_PATH = "/auth/callback"
         const val PLAN_SCOPE = "chatgpt.tokens.use.direct"
+        const val RESOURCE_INVOKE_SCOPE = "resource.invoke"
         const val REQUESTED_SCOPES =
             "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
     }
