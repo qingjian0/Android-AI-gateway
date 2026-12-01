@@ -60,7 +60,9 @@ data class ChatGPTPlanCredential(
         return copy(
             accessToken = tokenSet.accessToken,
             refreshToken = tokenSet.refreshToken,
-            idToken = tokenSet.idToken.ifBlank { idToken },
+            // Keep the previously verified ID token for id_token_hint; a refresh response ID token
+            // is not accepted as identity evidence unless it is independently verified.
+            idToken = idToken,
             expiresAtMillis = if (tokenSet.expiresIn > 0L) nowMillis + tokenSet.expiresIn * 1000L else 0L,
             scopes = refreshedScopes,
             earliestRefreshAt = tokenSet.earliestRefreshAt ?: earliestRefreshAt,
