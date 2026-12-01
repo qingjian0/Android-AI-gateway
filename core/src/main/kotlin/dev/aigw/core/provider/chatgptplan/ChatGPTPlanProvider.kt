@@ -112,6 +112,9 @@ class ChatGPTPlanProvider(
             redirectUri = attempt.redirectUri,
         )
         val identity = identityVerifier.verify(tokens.idToken, clientId, attempt.nonce)
+        store.write(ISSUED_CLIENT_PREFIX + digest(identity.subject), clientId)
+        store.delete(pendingClientKey)
+        store.flush()
         val credential = ChatGPTPlanCredential.fromVerifiedIdentity(
             issuedClientId = clientId,
             identity = identity,
@@ -370,6 +373,7 @@ class ChatGPTPlanProvider(
         const val CALLBACK_PORT = 1456
         const val API_BASE = "https://api.openai.com/v1"
         const val ISSUED_CLIENT_PREFIX = "providers/chatgpt-plan/issued-client/"
+        const val PENDING_CLIENT_PREFIX = "providers/chatgpt-plan/pending-client/"
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 180_000
         const val MODEL_CACHE_TTL_MS = 30 * 60_000L
