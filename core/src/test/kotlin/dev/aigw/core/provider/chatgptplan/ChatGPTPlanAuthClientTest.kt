@@ -46,4 +46,20 @@ class ChatGPTPlanAuthClientTest {
         assertTrue(url.contains("client_id=oaiapp_existing"))
         assertTrue(!url.contains("agent_name_hint"))
     }
+    @Test
+    fun planUsageRequiresGrantedDirectUseScope() {
+        val base = ChatGPTPlanAuthClient.TokenSet(
+            accessToken = "access",
+            refreshToken = "refresh",
+            idToken = "id",
+            tokenType = "Bearer",
+            expiresIn = 3600,
+            scopes = setOf("openid", "profile", "email", "resource.invoke"),
+            earliestRefreshAt = null,
+            raw = com.google.gson.JsonObject(),
+        )
+        assertTrue(!base.canUsePlan)
+        assertTrue(base.copy(scopes = base.scopes + ChatGPTPlanAuthClient.PLAN_SCOPE).canUsePlan)
+    }
+
 }
