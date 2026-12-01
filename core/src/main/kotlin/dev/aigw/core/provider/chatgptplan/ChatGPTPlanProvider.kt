@@ -135,7 +135,10 @@ class ChatGPTPlanProvider(
                 "SIWC 身份验证成功，但 token response 未同时授予 resource.invoke 与 chatgpt.tokens.use.direct；账号已保存为不可推理状态",
             )
         }
-        val nickname = identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } }
+        val nickname = buildString {
+            append(identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } })
+            if (!credential.canUsePlan) append(" · 无 Plan Usage 权限")
+        }
         return ProviderAccount(
             providerId = id,
             uid = digest(identity.subject + "|" + clientId),
