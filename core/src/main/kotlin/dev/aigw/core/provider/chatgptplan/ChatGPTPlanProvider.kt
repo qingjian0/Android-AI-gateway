@@ -118,10 +118,10 @@ class ChatGPTPlanProvider(
             tokenSet = tokens,
             nowMillis = nowMillis(),
         )
-        val nickname = buildString {
-            append(identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } })
-            if (!credential.canUsePlan) append(" · 缺少 Plan Usage 授权")
+        require(credential.canUsePlan) {
+            "SIWC 登录成功，但授权响应未同时授予 resource.invoke 与 chatgpt.tokens.use.direct；该账号不能用于 Plan Usage"
         }
+        val nickname = identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } }
         return ProviderAccount(
             providerId = id,
             uid = identity.subject + ":" + clientId,
@@ -274,6 +274,13 @@ class ChatGPTPlanProvider(
                 lastRefreshed[account.uid] = now
                 refreshCooldownUntil.remove(account.uid)
                 hooks?.onAccountUpdated?.invoke(updated)
+                if (!refreshed.canUsePlan) {
+                    hooks?.onAccountError?.invoke(
+                        id,
+                        account.uid,
+                        UpstreamError(ErrorKind.SESSION_DEAD, "SIWC 授权已不包含 Plan Usage 所需 scope，请重新授权"),
+                    )
+                }
                 hooks?.onLog?.invoke(
                     if (refreshed.canUsePlan) "ChatGPT Plan Usage 账号 ${account.uid} 凭证已轮换"
                     else "ChatGPT Plan Usage 账号 ${account.uid} 的直接使用授权已失效",
@@ -298,7 +305,7 @@ class ChatGPTPlanProvider(
         val message = upstreamMessage(body)
         return when {
             status == 401 -> UpstreamError(ErrorKind.SESSION_DEAD, "SIWC 登录已失效，请重新登录（$message）")
-            status == 403 -> UpstreamError(ErrorKind.CLIENT, "当前 SIWC 账号没有 Plan Usage 权限：$message")
+            status == 403 -> UpstreamError(ErrorKind.SESSION_DEAD, "当前 SIWC 授权没有 Plan Usage 权限，请重新授权：$message")
             status == 429 -> {
                 val quota = body.contains("usage_limit", true) ||
                     body.contains("insufficient_quota", true) ||
