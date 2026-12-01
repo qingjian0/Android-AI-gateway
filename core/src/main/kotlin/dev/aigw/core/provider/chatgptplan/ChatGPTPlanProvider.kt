@@ -1,0 +1,370 @@
+package dev.aigw.core.provider.chatgptplan
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import dev.aigw.core.provider.AggregatedChatCall
+import dev.aigw.core.provider.AuthKind
+import dev.aigw.core.provider.ChatCall
+import dev.aigw.core.provider.CreditInfo
+import dev.aigw.core.provider.ErrorKind
+import dev.aigw.core.provider.FailedChatCall
+import dev.aigw.core.provider.LineTransformStream
+import dev.aigw.core.provider.LoopbackOAuthSupport
+import dev.aigw.core.provider.OpenAiSseAggregator
+import dev.aigw.core.provider.Provider
+import dev.aigw.core.provider.ProviderAccount
+import dev.aigw.core.provider.ProviderHooks
+import dev.aigw.core.provider.ProviderModel
+import dev.aigw.core.provider.ProviderModelCatalogView
+import dev.aigw.core.provider.StreamingChatCall
+import dev.aigw.core.provider.UpstreamError
+import dev.aigw.core.provider.isStreamingBody
+import dev.aigw.core.provider.requestedModelOf
+import dev.aigw.core.provider.chatgpt.OpenAiResponses
+import dev.aigw.core.store.KeyValueStore
+import dev.aigw.core.util.HttpSupport
+import dev.aigw.core.util.longOrNull
+import dev.aigw.core.util.newCompletionId
+import dev.aigw.core.util.stringOrNull
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Independent Sign in with ChatGPT Plan Usage provider.
+ *
+ * Only SIWC credentials minted for https://api.openai.com/v1 are accepted here.
+ * ChatGPT Android App Session and Codex credentials are intentionally separate.
+ */
+class ChatGPTPlanProvider(
+    private val store: KeyValueStore,
+    private val hooks: ProviderHooks? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) : Provider, LoopbackOAuthSupport {
+
+    override val id: String get() = ID
+    override val displayName: String get() = DISPLAY_NAME
+    override val authKind: AuthKind get() = AuthKind.OAUTH_LOOPBACK
+    override val callbackPort: Int get() = CALLBACK_PORT
+    override val callbackPath: String get() = ChatGPTPlanAuthClient.CALLBACK_PATH
+
+    private val authClient = ChatGPTPlanAuthClient()
+    private val identityVerifier = ChatGPTPlanIdentityVerifier(
+        nowSeconds = { nowMillis() / 1000L },
+    )
+    private val modelCache = AtomicReference<ModelCache?>(null)
+    private val refreshLock = Any()
+    private val lastRefreshed = ConcurrentHashMap<String, Long>()
+    private val refreshCooldownUntil = ConcurrentHashMap<String, Long>()
+
+    @Volatile
+    private var pendingAttempt: PendingAttempt? = null
+
+    private data class PendingAttempt(
+        val attempt: ChatGPTPlanAuthClient.Attempt,
+        val createdAtMillis: Long,
+    )
+    private data class ModelCache(val models: List<ProviderModel>, val at: Long)
+
+    override fun buildAuthUrl(): String {
+        val attempt = authClient.newAttempt(CALLBACK_PORT, persistentHostId(), issuedClientId())
+        pendingAttempt = PendingAttempt(attempt, nowMillis())
+        return authClient.buildAuthorizationUrl(attempt, APP_NAME)
+    }
+
+    override fun completeCallback(callbackUrl: String): ProviderAccount {
+        val pending = pendingAttempt ?: throw IllegalStateException("SIWC 登录会话已失效，请重新发起登录")
+        pendingAttempt = null
+        require(nowMillis() - pending.createdAtMillis <= LOGIN_TTL_MS) {
+            "SIWC 登录会话已超时，请重新发起登录"
+        }
+        val attempt = pending.attempt
+        val issuedAndCode = authClient.validateCallback(attempt, authClient.parseCallback(callbackUrl))
+        val clientId = issuedAndCode.first
+        // Persist the OpenAI-issued client ID before code exchange; reuse it on future authorizations.
+        store.write(CLIENT_ID_KEY, clientId)
+        store.flush()
+
+        val tokens = authClient.exchangeCode(
+            clientId = clientId,
+            code = issuedAndCode.second,
+            verifier = attempt.pkce.verifier,
+            redirectUri = attempt.redirectUri,
+        )
+        val identity = identityVerifier.verify(tokens.idToken, clientId, attempt.nonce)
+        val credential = ChatGPTPlanCredential.fromVerifiedIdentity(
+            issuedClientId = clientId,
+            identity = identity,
+            tokenSet = tokens,
+            nowMillis = nowMillis(),
+        )
+        val nickname = buildString {
+            append(identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } })
+            if (!credential.canUsePlan) append(" · 缺少 Plan Usage 授权")
+        }
+        return ProviderAccount(
+            providerId = id,
+            uid = identity.subject,
+            nickname = nickname,
+            secret = credential.toJson(),
+        )
+    }
+
+    override fun listModels(account: ProviderAccount?): ProviderModelCatalogView {
+        if (account == null) return ProviderModelCatalogView(emptyList(), false, "")
+        val credential = runCatching { credentialOf(account) }.getOrElse {
+            return ProviderModelCatalogView(emptyList(), false, it.message ?: "SIWC 凭证无效")
+        }
+        if (!credential.canUsePlan) {
+            return ProviderModelCatalogView(
+                emptyList(),
+                false,
+                "此账号的 SIWC 授权没有 chatgpt.tokens.use.direct，无法使用 Plan Usage",
+            )
+        }
+        val cached = modelCache.get()
+        val now = nowMillis()
+        if (cached != null && now - cached.at < MODEL_CACHE_TTL_MS) {
+            return ProviderModelCatalogView(cached.models, false, "")
+        }
+        return try {
+            val models = fetchModels(credential)
+            modelCache.set(ModelCache(models, now))
+            ProviderModelCatalogView(models, false, "")
+        } catch (e: Exception) {
+            if (cached != null) ProviderModelCatalogView(cached.models, true, e.message.orEmpty())
+            else ProviderModelCatalogView(emptyList(), false, e.message ?: "Plan Usage 模型列表拉取失败")
+        }
+    }
+
+    override fun invalidateModelCache() {
+        modelCache.set(null)
+    }
+
+    override fun resolveModel(requested: String): String {
+        val model = requested.trim().removePrefix("models/").trim()
+        if (model.isEmpty() || model.equals("auto", ignoreCase = true)) {
+            return modelCache.get()?.models?.firstOrNull()?.id ?: DEFAULT_MODEL
+        }
+        return modelCache.get()?.models?.firstOrNull { it.id.equals(model, ignoreCase = true) }?.id ?: model
+    }
+
+    private fun fetchModels(credential: ChatGPTPlanCredential): List<ProviderModel> {
+        val connection = HttpSupport.open(
+            url = "$API_BASE/models",
+            method = "GET",
+            headers = apiHeaders(credential),
+            connectTimeoutMs = CONNECT_TIMEOUT_MS,
+            readTimeoutMs = CONNECT_TIMEOUT_MS,
+            allowCompression = true,
+        )
+        return try {
+            val status = connection.responseCode
+            val raw = HttpSupport.readBody(connection)
+            if (status !in 200..299) {
+                throw IllegalStateException("Plan Usage 模型列表请求失败（HTTP $status）：${upstreamMessage(raw)}")
+            }
+            parseModels(raw)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override fun openChat(account: ProviderAccount, openAiBody: String): ChatCall {
+        val credential = try {
+            credentialOf(account)
+        } catch (e: Exception) {
+            return FailedChatCall(401, errorBody(e.message ?: "SIWC 凭证无效"))
+        }
+        if (!credential.canUsePlan) {
+            return FailedChatCall(403, errorBody("SIWC 授权未包含 ${ChatGPTPlanAuthClient.PLAN_SCOPE}"))
+        }
+        val model = resolveModel(requestedModelOf(openAiBody))
+        val payload = try {
+            OpenAiResponses.toResponsesRequest(openAiBody, model)
+        } catch (e: Exception) {
+            return FailedChatCall(400, errorBody("请求体转换失败：${e.message}"))
+        }
+
+        val connection = try {
+            HttpSupport.open(
+                url = "$API_BASE/responses",
+                method = "POST",
+                headers = apiHeaders(credential) + mapOf(
+                    "Content-Type" to "application/json",
+                    "Accept" to "text/event-stream",
+                ),
+                body = payload,
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+            )
+        } catch (e: Exception) {
+            return FailedChatCall(502, errorBody("连接 OpenAI Responses API 失败：${e.message}"))
+        }
+
+        val status = try {
+            connection.responseCode
+        } catch (e: Exception) {
+            connection.disconnect()
+            return FailedChatCall(502, errorBody("读取 OpenAI Responses API 响应失败：${e.message}"))
+        }
+        if (status !in 200..299) {
+            val raw = HttpSupport.readBody(connection)
+            connection.disconnect()
+            return FailedChatCall(status, raw)
+        }
+
+        val translator = OpenAiResponses.SseTranslator(newCompletionId(), model)
+        val translated = LineTransformStream(
+            source = connection.inputStream,
+            transform = { line -> translator.translate(line) },
+            onFinish = { translator.onFinish() },
+        )
+        return if (isStreamingBody(openAiBody)) {
+            StreamingChatCall(status, translated) { connection.disconnect() }
+        } else {
+            try {
+                AggregatedChatCall(status, OpenAiSseAggregator.aggregate(translated, model))
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    override fun refreshAccount(account: ProviderAccount, skewSeconds: Long): ProviderAccount? {
+        val credential = runCatching { credentialOf(account) }.getOrNull() ?: return null
+        if (!credential.hasRefreshToken) return null
+        val now = nowMillis()
+        val skewMillis = maxOf(REFRESH_LEEWAY_MS, skewSeconds.coerceAtLeast(0L) * 1000L)
+        if (!credential.isExpiringWithin(now, skewMillis)) return null
+        if (now < (refreshCooldownUntil[account.uid] ?: 0L)) return null
+
+        synchronized(refreshLock) {
+            val refreshedAt = lastRefreshed[account.uid] ?: 0L
+            if (now - refreshedAt < REFRESH_REUSE_MS) return null
+            return try {
+                val tokenSet = authClient.refresh(credential.issuedClientId, credential.refreshToken)
+                val refreshed = credential.withRefresh(tokenSet, now)
+                val updated = account.copy(secret = refreshed.toJson())
+                lastRefreshed[account.uid] = now
+                refreshCooldownUntil.remove(account.uid)
+                hooks?.onAccountUpdated?.invoke(updated)
+                hooks?.onLog?.invoke(
+                    if (refreshed.canUsePlan) "ChatGPT Plan Usage 账号 ${account.uid} 凭证已轮换"
+                    else "ChatGPT Plan Usage 账号 ${account.uid} 的直接使用授权已失效",
+                )
+                updated
+            } catch (e: Exception) {
+                refreshCooldownUntil[account.uid] = now + REFRESH_COOLDOWN_MS
+                val message = e.message.orEmpty()
+                if (message.contains("invalid_refresh_token", ignoreCase = true) ||
+                    message.contains("invalid_grant", ignoreCase = true)
+                ) {
+                    hooks?.onLog?.invoke("ChatGPT Plan Usage 账号 ${account.uid} refresh token 已失效，需要重新登录")
+                } else {
+                    hooks?.onLog?.invoke("ChatGPT Plan Usage 账号 ${account.uid} 刷新失败：${message.take(120)}")
+                }
+                null
+            }
+        }
+    }
+
+    override fun classify(status: Int, body: String): UpstreamError {
+        val message = upstreamMessage(body)
+        return when {
+            status == 401 -> UpstreamError(ErrorKind.SESSION_DEAD, "SIWC 登录已失效，请重新登录（$message）")
+            status == 403 -> UpstreamError(ErrorKind.CLIENT, "当前 SIWC 账号没有 Plan Usage 权限：$message")
+            status == 429 -> {
+                val quota = body.contains("usage_limit", true) ||
+                    body.contains("insufficient_quota", true) ||
+                    body.contains("quota", true)
+                if (quota) UpstreamError(ErrorKind.QUOTA, "Plan Usage 额度已用完：$message")
+                else UpstreamError(ErrorKind.SOFT_RATE, "Plan Usage 请求受到限流：$message")
+            }
+            status in 500..599 -> UpstreamError(ErrorKind.SERVER, "OpenAI Responses API 服务端错误（HTTP $status）")
+            status == 404 -> UpstreamError(ErrorKind.NOT_FOUND, "OpenAI Responses API 路由或模型不存在：$message")
+            status in 400..499 -> UpstreamError(ErrorKind.CLIENT, "OpenAI Responses API 请求被拒（HTTP $status）：$message")
+            else -> UpstreamError(ErrorKind.SERVER, "OpenAI Responses API 未知错误（HTTP $status）")
+        }
+    }
+
+    override fun creditInfo(account: ProviderAccount): CreditInfo? {
+        val credential = runCatching { credentialOf(account) }.getOrNull() ?: return null
+        return CreditInfo(
+            balance = 0,
+            known = false,
+            detail = if (credential.canUsePlan) "SIWC · Plan Usage 授权已授予" else "SIWC · 缺少 Plan Usage 授权",
+        )
+    }
+
+    override fun hosts(): List<String> = listOf("auth.openai.com", "api.openai.com")
+
+    private fun credentialOf(account: ProviderAccount): ChatGPTPlanCredential {
+        require(account.providerId == id) { "不能把其他 ChatGPT 凭证用于 SIWC Provider" }
+        return ChatGPTPlanCredential.fromJson(account.secret)
+    }
+
+    private fun apiHeaders(credential: ChatGPTPlanCredential): Map<String, String> = mapOf(
+        "Authorization" to "Bearer ${credential.accessToken}",
+        "Accept" to "application/json",
+    )
+
+    private fun persistentHostId(): String {
+        store.read(HOST_ID_KEY)?.takeIf { it.isNotBlank() }?.let { return it }
+        val generated = "urn:uuid:${UUID.randomUUID()}"
+        store.write(HOST_ID_KEY, generated)
+        store.flush()
+        return generated
+    }
+
+    private fun issuedClientId(): String? = store.read(CLIENT_ID_KEY)?.takeIf { it.isNotBlank() }
+
+    private fun parseModels(raw: String): List<ProviderModel> {
+        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return emptyList()
+        val items = root.get("data")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: root.get("models")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: return emptyList()
+        return items.mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val item = element.asJsonObject
+            val visibility = item.stringOrNull("visibility")
+            if (visibility != null && !visibility.equals("list", ignoreCase = true)) return@mapNotNull null
+            val id = item.stringOrNull("id") ?: item.stringOrNull("slug") ?: return@mapNotNull null
+            if (id.isBlank()) return@mapNotNull null
+            ProviderModel(
+                id = id,
+                name = item.stringOrNull("display_name") ?: item.stringOrNull("displayName") ?: id,
+                contextWindow = item.longOrNull("context_window") ?: item.longOrNull("context_length") ?: 0L,
+            )
+        }
+    }
+
+    private fun upstreamMessage(body: String): String {
+        val root = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return body.take(180)
+        root.getAsJsonObject("error")?.stringOrNull("message")?.takeIf { it.isNotBlank() }?.let { return it }
+        root.stringOrNull("detail")?.takeIf { it.isNotBlank() }?.let { return it }
+        root.stringOrNull("message")?.takeIf { it.isNotBlank() }?.let { return it }
+        return body.take(180)
+    }
+
+    private fun errorBody(message: String): String =
+        JsonObject().apply { add("error", JsonObject().apply { addProperty("message", message) }) }.toString()
+
+    companion object {
+        const val ID = "chatgpt-plan"
+        const val DISPLAY_NAME = "ChatGPT Plan Usage"
+        const val APP_NAME = "Android AI Gateway"
+        const val CALLBACK_PORT = 1456
+        const val API_BASE = "https://api.openai.com/v1"
+        const val DEFAULT_MODEL = "gpt-5.6"
+        const val CONNECT_TIMEOUT_MS = 15_000
+        const val READ_TIMEOUT_MS = 180_000
+        const val MODEL_CACHE_TTL_MS = 30 * 60_000L
+        const val LOGIN_TTL_MS = 10 * 60_000L
+        const val REFRESH_LEEWAY_MS = 5 * 60_000L
+        const val REFRESH_REUSE_MS = 30_000L
+        const val REFRESH_COOLDOWN_MS = 60_000L
+        const val HOST_ID_KEY = "providers/chatgpt-plan/siwc_host_id"
+        const val CLIENT_ID_KEY = "providers/chatgpt-plan/siwc_issued_client_id"
+    }
+}
