@@ -23,7 +23,7 @@ data class ChatGPTPlanCredential(
     val earliestRefreshAt: String? = null,
 ) {
     val canUsePlan: Boolean
-        get() = ChatGPTPlanAuthClient.PLAN_SCOPE in scopes
+        get() = ChatGPTPlanAuthClient.PLAN_SCOPE in scopes && "resource.invoke" in scopes
 
     val hasRefreshToken: Boolean
         get() = refreshToken.isNotBlank()
