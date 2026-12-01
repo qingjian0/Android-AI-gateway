@@ -100,7 +100,7 @@ class ChatGPTPlanProvider(
         clientId: String,
         code: String,
     ): ProviderAccount {
-        // Persist the OpenAI-issued client ID before code exchange; reuse it on future authorizations.
+        // Persist each OpenAI-issued registration ID before exchange; each account keeps its own ID.
         store.write(CLIENT_ID_KEY, clientId)
         store.flush()
 
