@@ -166,7 +166,7 @@ class ChatGPTPlanProvider(
     override fun resolveModel(requested: String): String {
         val model = requested.trim().removePrefix("models/").trim()
         if (model.isEmpty() || model.equals("auto", ignoreCase = true)) {
-            return ""
+            return modelCache.get()?.models?.firstOrNull()?.id.orEmpty()
         }
         return modelCache.get()?.models?.firstOrNull { it.id.equals(model, ignoreCase = true) }?.id ?: model
     }
