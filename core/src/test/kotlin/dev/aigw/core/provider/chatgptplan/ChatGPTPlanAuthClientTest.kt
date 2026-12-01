@@ -60,6 +60,9 @@ class ChatGPTPlanAuthClientTest {
         )
         assertTrue(!base.canUsePlan)
         assertTrue(base.copy(scopes = base.scopes + ChatGPTPlanAuthClient.PLAN_SCOPE).canUsePlan)
+        assertTrue(
+            !base.copy(scopes = setOf("openid", ChatGPTPlanAuthClient.PLAN_SCOPE)).canUsePlan,
+        )
     }
 
 }
