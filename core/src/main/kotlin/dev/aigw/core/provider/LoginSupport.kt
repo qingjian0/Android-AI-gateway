@@ -58,6 +58,12 @@ interface SmsLoginSupport {
  * A null account means create a new registration; a non-null account must keep
  * its issued client ID and validated identity.
  */
+/** Optional remote session revocation before a saved account is removed locally. */
+interface ProviderAccountRevocation {
+    /** Returns true only when the upstream confirms revocation. */
+    fun revokeAccount(account: ProviderAccount): Boolean
+}
+
 interface AccountAwareLoopbackOAuthSupport : LoopbackOAuthSupport {
     fun buildAuthUrl(account: ProviderAccount?): String
 
