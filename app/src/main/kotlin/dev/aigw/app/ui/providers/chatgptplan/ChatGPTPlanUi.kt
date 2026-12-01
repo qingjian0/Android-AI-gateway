@@ -54,7 +54,7 @@ object ChatGPTPlanUi : ProviderUi {
                     Text("添加 ChatGPT 账号")
                 }
                 Text(
-                    "只有 SIWC token response 明确授予 chatgpt.tokens.use.direct，才会启用 Plan Usage。账号计划档位和 App Session JWT 的 scp 不代表这项授权。",
+                    "只有 SIWC token response 同时授予 resource.invoke 与 chatgpt.tokens.use.direct，才会启用 Plan Usage。账号计划档位和 App Session JWT 的 scp 不代表这项授权。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
