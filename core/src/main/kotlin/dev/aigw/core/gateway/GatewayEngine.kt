@@ -17,6 +17,7 @@ import dev.aigw.core.provider.AccountAwareLoopbackOAuthSupport
 import dev.aigw.core.provider.LoopbackOAuthSupport
 import dev.aigw.core.provider.Provider
 import dev.aigw.core.provider.ProviderAccount
+import dev.aigw.core.provider.ProviderAccountRevocation
 import dev.aigw.core.provider.ProviderActionResult
 import dev.aigw.core.provider.ProviderTaskListView
 import dev.aigw.core.provider.PointsBill
@@ -878,10 +879,32 @@ class GatewayEngine(
         pool.saveAccount(account.copy(secret = secret))
     }
 
-    fun removeAccount(providerId: String, uid: String): Boolean {
+    data class AccountRemovalResult(
+        val removed: Boolean,
+        /** null = provider has no remote revocation; false = local-only removal. */
+        val remoteRevocationConfirmed: Boolean?,
+    )
+
+    fun removeAccount(providerId: String, uid: String): Boolean =
+        removeAccountWithResult(providerId, uid).removed
+
+    fun removeAccountWithResult(providerId: String, uid: String): AccountRemovalResult {
+        val account = pool.account(providerId, uid) ?: return AccountRemovalResult(false, null)
+        val provider = registry.get(providerId)
+        val remoteConfirmed = if (provider is ProviderAccountRevocation) {
+            runCatching { provider.revokeAccount(account) }.getOrDefault(false)
+        } else {
+            null
+        }
         val removed = pool.remove(providerId, uid)
-        if (removed) log("已删除账号：$providerId/$uid")
-        return removed
+        if (removed) {
+            when (remoteConfirmed) {
+                true -> log("账号已删除，远端 renewable session 已撤销：$providerId/$uid")
+                false -> logWarn("账号已在本地删除，但远端撤销未确认：$providerId/$uid；请在 ChatGPT 设置中手动断开")
+                null -> log("已删除账号：$providerId/$uid")
+            }
+        }
+        return AccountRemovalResult(removed, remoteConfirmed)
     }
 
     fun setAccountEnabled(providerId: String, uid: String, enabled: Boolean) {
