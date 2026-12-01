@@ -59,7 +59,7 @@ object ChatGPTPlanUi : ProviderUi {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "当前按钮用于注册新账号；已保存账号的定向重新授权和账号切换入口仍在开发中。",
+                    "已有账号可在展开账号卡片后单独重新授权；该流程复用原 client ID 和已验证身份。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -79,6 +79,14 @@ object ChatGPTPlanUi : ProviderUi {
                             account = account,
                             providerId = id,
                             actions = actions,
+                            extra = {
+                                Button(
+                                    onClick = { actions.onWebLoginForAccount(id, account.uid) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("重新授权此账号")
+                                }
+                            },
                         )
                     }
                 }
