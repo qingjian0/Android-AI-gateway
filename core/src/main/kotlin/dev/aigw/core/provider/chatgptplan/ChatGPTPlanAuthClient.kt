@@ -198,6 +198,7 @@ class ChatGPTPlanAuthClient(
 
     private fun getJson(url: String): JsonObject {
         val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
         connection.connectTimeout = connectTimeoutMs
         connection.readTimeout = readTimeoutMs
         connection.setRequestProperty("Accept", "application/json")
@@ -217,6 +218,7 @@ class ChatGPTPlanAuthClient(
     private fun postForm(url: String, form: Map<String, String>) {
         val body = form.entries.joinToString("&") { encode(it.key) + "=" + encode(it.value) }
         val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
         connection.requestMethod = "POST"
         connection.connectTimeout = connectTimeoutMs
         connection.readTimeout = readTimeoutMs
@@ -234,6 +236,7 @@ class ChatGPTPlanAuthClient(
     private fun tokenRequest(form: Map<String, String>): TokenSet {
         val body = form.entries.joinToString("&") { encode(it.key) + "=" + encode(it.value) }
         val connection = URL(TOKEN_ENDPOINT).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
         connection.requestMethod = "POST"
         connection.connectTimeout = connectTimeoutMs
         connection.readTimeout = readTimeoutMs
