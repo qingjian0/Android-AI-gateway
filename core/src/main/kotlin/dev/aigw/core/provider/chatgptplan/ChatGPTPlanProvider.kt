@@ -14,6 +14,7 @@ import dev.aigw.core.provider.LoopbackOAuthSupport
 import dev.aigw.core.provider.OpenAiSseAggregator
 import dev.aigw.core.provider.Provider
 import dev.aigw.core.provider.ProviderAccount
+import dev.aigw.core.provider.ProviderAccountRevocation
 import dev.aigw.core.provider.ProviderHooks
 import dev.aigw.core.provider.ProviderModel
 import dev.aigw.core.provider.ProviderModelCatalogView
@@ -41,7 +42,7 @@ class ChatGPTPlanProvider(
     private val store: KeyValueStore,
     private val hooks: ProviderHooks? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
-) : Provider, AccountAwareLoopbackOAuthSupport {
+) : Provider, AccountAwareLoopbackOAuthSupport, ProviderAccountRevocation {
 
     override val id: String get() = ID
     override val displayName: String get() = DISPLAY_NAME
@@ -374,6 +375,21 @@ class ChatGPTPlanProvider(
             known = false,
             detail = if (credential.canUsePlan) "SIWC · Plan Usage 授权已授予" else "SIWC · 缺少 Plan Usage 授权",
         )
+    }
+
+    override fun revokeAccount(account: ProviderAccount): Boolean {
+        val credential = runCatching { credentialOf(account) }.getOrNull() ?: return false
+        if (!credential.hasRefreshToken) return false
+        return try {
+            authClient.revokeRefreshToken(credential.issuedClientId, credential.refreshToken)
+            hooks?.onLog?.invoke("ChatGPT Plan Usage 账号 ${account.uid} 的 renewable session 已向 OpenAI 撤销")
+            true
+        } catch (e: Exception) {
+            hooks?.onLog?.invoke(
+                "ChatGPT Plan Usage 账号 ${account.uid} 已准备本地删除，但远端撤销未确认：${e.message.orEmpty().take(120)}",
+            )
+            false
+        }
     }
 
     override fun hosts(): List<String> = listOf("auth.openai.com", "api.openai.com")
