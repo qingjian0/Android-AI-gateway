@@ -186,7 +186,7 @@ class ChatGPTPlanAuthClient(
                 val retryable = status == null || status >= 500
                 if (!retryable || attempt == 2) throw e
                 try {
-                    Thread.sleep(250L shl attempt)
+                    Thread.sleep(250L * (1 shl attempt))
                 } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw IllegalStateException("SIWC revocation retry interrupted", interrupted)
