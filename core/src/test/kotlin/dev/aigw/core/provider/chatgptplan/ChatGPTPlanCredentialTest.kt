@@ -80,6 +80,34 @@ class ChatGPTPlanCredentialTest {
     }
 
     @Test
+    fun directUseScopeWithoutResourceInvokeIsNotEnough() {
+        val credential = ChatGPTPlanCredential.fromVerifiedIdentity(
+            "oaiapp_issued",
+            identity,
+            tokenSet(scopes = setOf("openid", ChatGPTPlanAuthClient.PLAN_SCOPE)),
+            1_000L,
+        )
+        assertFalse(credential.canUsePlan)
+    }
+
+    @Test
+    fun credentialRejectsWrongIssuerOrResource() {
+        val credential = ChatGPTPlanCredential.fromVerifiedIdentity(
+            "oaiapp_issued", identity, tokenSet(), 1_000L,
+        )
+        val wrongIssuer = credential.toJson().replace(
+            ChatGPTPlanCredential.ISSUER,
+            "https://untrusted.invalid",
+        )
+        assertFailsWith<IllegalArgumentException> { ChatGPTPlanCredential.fromJson(wrongIssuer) }
+        val wrongResource = credential.toJson().replace(
+            ChatGPTPlanCredential.RESOURCE,
+            "https://chatgpt.com/backend-api",
+        )
+        assertFailsWith<IllegalArgumentException> { ChatGPTPlanCredential.fromJson(wrongResource) }
+    }
+
+    @Test
     fun successfulRefreshWithoutReplacementTokenIsRejected() {
         val original = ChatGPTPlanCredential.fromVerifiedIdentity(
             "oaiapp_issued", identity, tokenSet(), 1_000L,
