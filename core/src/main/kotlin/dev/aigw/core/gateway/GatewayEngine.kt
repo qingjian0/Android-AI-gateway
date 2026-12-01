@@ -13,9 +13,11 @@ import dev.aigw.core.provider.DeviceAuthPoll
 import dev.aigw.core.provider.DeviceAuthTicket
 import dev.aigw.core.provider.DeviceCodeSupport
 import dev.aigw.core.provider.ErrorKind
+import dev.aigw.core.provider.AccountAwareLoopbackOAuthSupport
 import dev.aigw.core.provider.LoopbackOAuthSupport
 import dev.aigw.core.provider.Provider
 import dev.aigw.core.provider.ProviderAccount
+import dev.aigw.core.provider.ProviderAccountRevocation
 import dev.aigw.core.provider.ProviderActionResult
 import dev.aigw.core.provider.ProviderTaskListView
 import dev.aigw.core.provider.PointsBill
@@ -877,10 +879,32 @@ class GatewayEngine(
         pool.saveAccount(account.copy(secret = secret))
     }
 
-    fun removeAccount(providerId: String, uid: String): Boolean {
+    data class AccountRemovalResult(
+        val removed: Boolean,
+        /** null = provider has no remote revocation; false = local-only removal. */
+        val remoteRevocationConfirmed: Boolean?,
+    )
+
+    fun removeAccount(providerId: String, uid: String): Boolean =
+        removeAccountWithResult(providerId, uid).removed
+
+    fun removeAccountWithResult(providerId: String, uid: String): AccountRemovalResult {
+        val account = pool.account(providerId, uid) ?: return AccountRemovalResult(false, null)
+        val provider = registry.get(providerId)
+        val remoteConfirmed = if (provider is ProviderAccountRevocation) {
+            runCatching { provider.revokeAccount(account) }.getOrDefault(false)
+        } else {
+            null
+        }
         val removed = pool.remove(providerId, uid)
-        if (removed) log("已删除账号：$providerId/$uid")
-        return removed
+        if (removed) {
+            when (remoteConfirmed) {
+                true -> log("账号已删除，远端 renewable session 已撤销：$providerId/$uid")
+                false -> logWarn("账号已在本地删除，但远端撤销未确认：$providerId/$uid；请在 ChatGPT 设置中手动断开")
+                null -> log("已删除账号：$providerId/$uid")
+            }
+        }
+        return AccountRemovalResult(removed, remoteConfirmed)
     }
 
     fun setAccountEnabled(providerId: String, uid: String, enabled: Boolean) {
@@ -1323,9 +1347,12 @@ class GatewayEngine(
      * 用系统浏览器而不是内置 WebView，是为了绕开设备 WebView 的渲染异常；
      * 登录期间会临时占用一个本地端口，收到回调或超时后自动释放。
      */
-    fun beginBrowserLogin(providerId: String, region: String = ""): BrowserLoginTicket {
+    fun beginBrowserLogin(providerId: String, region: String = "", accountUid: String? = null): BrowserLoginTicket {
         stopCallbackServer()
         val provider = registry.get(providerId) ?: throw IllegalStateException("未知供应商：$providerId")
+        require(accountUid == null || provider is AccountAwareLoopbackOAuthSupport) {
+            "该供应商不支持针对已有账号重新授权"
+        }
         // 区域优先用调用方显式传入的：供应商设置是异步写入的，登录页与之后的轮询必须用同一区域，
         // 否则会在 A 站点创建 state、却去 B 站点轮询
         val loginRegion = region.ifEmpty { providerSettings(providerId).option("region", "") }
@@ -1352,7 +1379,16 @@ class GatewayEngine(
                     val outcome = completeOAuth(providerId, url)
                     resultPage(outcome.ok, outcome.nickname.ifEmpty { outcome.uid }, outcome.error)
                 }
-                BrowserLoginTicket(provider.buildAuthUrl())
+                val loginUrl = if (provider is AccountAwareLoopbackOAuthSupport) {
+                    val account = accountUid?.let { pool.account(providerId, it) }
+                    if (accountUid != null && account == null) {
+                        throw IllegalStateException("找不到需要重新授权的账号")
+                    }
+                    provider.buildAuthUrl(account)
+                } else {
+                    provider.buildAuthUrl()
+                }
+                BrowserLoginTicket(loginUrl)
             }
 
             provider is DeviceCodeSupport -> {

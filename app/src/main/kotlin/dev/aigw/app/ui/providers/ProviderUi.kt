@@ -23,6 +23,8 @@ class ProviderUiActions(
      * （区域型供应商会按它选登录端点）。无区域概念时传空串。
      */
     val onWebLogin: (providerId: String, region: String) -> Unit = { _, _ -> },
+    /** 对已保存账号重新执行 OAuth（使用该账号原有 client ID / identity hint）。 */
+    val onWebLoginForAccount: (providerId: String, uid: String) -> Unit = { _, _ -> },
     /** 设备授权登录（WorkBuddy）：拉起 WebView 并开始轮询；region 由组件按滑块传入。 */
     val onDeviceLogin: (providerId: String, region: String) -> Unit = { _, _ -> },
     /** 读供应商私有设置项（同步，取引擎内存值）。 */

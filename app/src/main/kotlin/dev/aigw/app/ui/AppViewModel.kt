@@ -1261,11 +1261,11 @@ class AppViewModel(
      * 浏览器完成登录后由网关接住回调并落池；WorkBuddy 没有本地回调，
      * 返回轮询用的 state，由 [pollDeviceLogin] 换取 token。
      */
-    fun beginBrowserLogin(providerId: String, region: String = "") {
+    fun beginBrowserLogin(providerId: String, region: String = "", accountUid: String? = null) {
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = "正在准备登录")
             val result = withContext(Dispatchers.IO) {
-                runCatching { engine.beginBrowserLogin(providerId, region) }
+                runCatching { engine.beginBrowserLogin(providerId, region, accountUid) }
             }
             _state.value = _state.value.copy(busy = "")
             result.fold(
@@ -1561,8 +1561,13 @@ class AppViewModel(
     }
 
     fun removeAccount(providerId: String, uid: String) = action {
-        if (!engine.removeAccount(providerId, uid)) throw IllegalStateException("账号不存在")
-        "账号已删除"
+        val result = engine.removeAccountWithResult(providerId, uid)
+        if (!result.removed) throw IllegalStateException("账号不存在")
+        when (result.remoteRevocationConfirmed) {
+            true -> "账号已删除，OpenAI renewable session 已撤销"
+            false -> "本地账号已删除，但远端撤销未确认；请在 ChatGPT 设置中手动断开"
+            null -> "账号已删除"
+        }
     }
 
     /** 调整账号使用优先级（↑/↓）：排在前面的先用，同级仍按余额。 */

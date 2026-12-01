@@ -3,6 +3,7 @@ package dev.aigw.core.gateway
 import dev.aigw.core.provider.ProviderRegistry
 import dev.aigw.core.provider.antigravity.AntigravityProvider
 import dev.aigw.core.provider.chatgpt.ChatGPTProvider
+import dev.aigw.core.provider.chatgptplan.ChatGPTPlanProvider
 import dev.aigw.core.provider.chatgptweb.ChatGPTWebProvider
 import dev.aigw.core.provider.codebuddy.CodeBuddyProvider
 import dev.aigw.core.provider.loomy.LoomyProvider
@@ -54,6 +55,14 @@ internal fun registerBuiltinProviders(engine: GatewayEngine) {
     )
 
     registry.register(ChatGPTWebProvider())
+
+    registry.register(
+        ChatGPTPlanProvider(
+            store = engine.store(),
+            hooks = engine.hooks,
+            nowMillis = { engine.now() },
+        ),
+    )
 
     registry.register(
         ChatGPTProvider(
