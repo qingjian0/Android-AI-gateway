@@ -166,16 +166,34 @@ class ChatGPTPlanAuthClient(
     fun revokeRefreshToken(clientId: String, refreshToken: String) {
         require(clientId.isNotBlank() && clientId != DYNAMIC_CLIENT_ID)
         require(refreshToken.isNotBlank())
-        val discovery = getJson(OPENID_CONFIGURATION_URL)
-        val endpoint = discovery.get("revocation_endpoint")?.asString
-            ?.takeIf { it.startsWith("https://auth.openai.com/") }
-            ?: throw IllegalStateException("OpenAI discovery did not provide a trusted revocation endpoint")
         val form = linkedMapOf(
             "token" to refreshToken,
             "token_type_hint" to "refresh_token",
             "client_id" to clientId,
         )
-        postForm(endpoint, form)
+        var lastError: Exception? = null
+        for (attempt in 0..2) {
+            try {
+                val discovery = getJson(OPENID_CONFIGURATION_URL)
+                val endpoint = discovery.get("revocation_endpoint")?.asString
+                    ?.takeIf { it.startsWith("https://auth.openai.com/") }
+                    ?: throw IllegalStateException("OpenAI discovery did not provide a trusted revocation endpoint")
+                postForm(endpoint, form)
+                return
+            } catch (e: Exception) {
+                lastError = e
+                val status = Regex("HTTP (\\d+)").find(e.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val retryable = status == null || status >= 500
+                if (!retryable || attempt == 2) throw e
+                try {
+                    Thread.sleep(250L shl attempt)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IllegalStateException("SIWC revocation retry interrupted", interrupted)
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("SIWC session revocation failed")
     }
 
     private fun getJson(url: String): JsonObject {
