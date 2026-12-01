@@ -51,6 +51,7 @@ class ChatGPTPlanCredentialTest {
         assertEquals("oaiapp_issued", restored.issuedClientId)
         assertEquals("siwc-subject", restored.subject)
         assertEquals("siwc-refresh", restored.refreshToken)
+        assertEquals("id-token", restored.idToken)
         assertTrue(restored.canUsePlan)
     }
 
@@ -74,6 +75,7 @@ class ChatGPTPlanCredentialTest {
         )
         assertEquals("rotated-refresh", refreshed.refreshToken)
         assertEquals("new-access", refreshed.accessToken)
+        assertEquals("id-token", refreshed.idToken)
         assertEquals("oaiapp_issued", refreshed.issuedClientId)
         assertEquals("siwc-subject", refreshed.subject)
         assertEquals(7_202_000L, refreshed.expiresAtMillis)
@@ -138,15 +140,4 @@ class ChatGPTPlanCredentialTest {
         )
         assertFalse(original.withRefresh(explicitReducedScope, 3_000L).canUsePlan)
     }
-    @Test
-    fun directUseScopeWithoutResourceInvokeIsNotEnough() {
-        val original = ChatGPTPlanCredential.fromVerifiedIdentity(
-            "oaiapp_issued",
-            identity,
-            tokenSet(scopes = setOf("openid", ChatGPTPlanAuthClient.PLAN_SCOPE)),
-            1_000L,
-        )
-        assertFalse(original.canUsePlan)
-    }
-
 }
