@@ -45,6 +45,41 @@ class ChatGPTPlanProviderTest {
     }
 
     @Test
+    fun reauthorizationReusesSelectedRegistrationAndVerifiedIdentityHints() {
+        val store = MemoryStore()
+        val provider = ChatGPTPlanProvider(store)
+        val identity = ChatGPTPlanIdentityVerifier.Identity(
+            issuer = ChatGPTPlanIdentityVerifier.ISSUER,
+            subject = "siwc-subject",
+            email = "redacted@example.invalid",
+            emailVerified = true,
+            name = "Test",
+        )
+        val scopes = setOf("openid", "profile", "email", "offline_access", "resource.invoke", ChatGPTPlanAuthClient.PLAN_SCOPE)
+        val token = ChatGPTPlanAuthClient.TokenSet(
+            accessToken = "access",
+            refreshToken = "refresh",
+            idToken = "verified-id-token",
+            tokenType = "Bearer",
+            expiresIn = 3600,
+            scopes = scopes,
+            earliestRefreshAt = null,
+            raw = com.google.gson.JsonObject().apply { addProperty("scope", scopes.joinToString(" ")) },
+        )
+        val credential = ChatGPTPlanCredential.fromVerifiedIdentity("oaiapp_saved", identity, token, 1_000L)
+        val account = ProviderAccount(ChatGPTPlanProvider.ID, "uid", "Plan", credential.toJson())
+
+        val firstHost = query(provider.buildAuthUrl())["ext_agent_host_id"]
+        val reauthorization = query(provider.buildAuthUrl(account))
+
+        assertEquals("oaiapp_saved", reauthorization["client_id"])
+        assertEquals("verified-id-token", reauthorization["id_token_hint"])
+        assertEquals("redacted@example.invalid", reauthorization["login_hint"])
+        assertTrue(!reauthorization.containsKey("agent_name_hint"))
+        assertEquals(firstHost, reauthorization["ext_agent_host_id"])
+    }
+
+    @Test
     fun rawAuthorizationCodeCannotBypassStateBoundCallback() {
         val provider = ChatGPTPlanProvider(MemoryStore())
         assertTrue(runCatching { provider.exchangeCode("authorization-code") }.isFailure)
