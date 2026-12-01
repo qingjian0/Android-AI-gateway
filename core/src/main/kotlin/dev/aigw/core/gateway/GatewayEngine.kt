@@ -13,6 +13,7 @@ import dev.aigw.core.provider.DeviceAuthPoll
 import dev.aigw.core.provider.DeviceAuthTicket
 import dev.aigw.core.provider.DeviceCodeSupport
 import dev.aigw.core.provider.ErrorKind
+import dev.aigw.core.provider.AccountAwareLoopbackOAuthSupport
 import dev.aigw.core.provider.LoopbackOAuthSupport
 import dev.aigw.core.provider.Provider
 import dev.aigw.core.provider.ProviderAccount
@@ -1323,9 +1324,12 @@ class GatewayEngine(
      * 用系统浏览器而不是内置 WebView，是为了绕开设备 WebView 的渲染异常；
      * 登录期间会临时占用一个本地端口，收到回调或超时后自动释放。
      */
-    fun beginBrowserLogin(providerId: String, region: String = ""): BrowserLoginTicket {
+    fun beginBrowserLogin(providerId: String, region: String = "", accountUid: String? = null): BrowserLoginTicket {
         stopCallbackServer()
         val provider = registry.get(providerId) ?: throw IllegalStateException("未知供应商：$providerId")
+        require(accountUid == null || provider is AccountAwareLoopbackOAuthSupport) {
+            "该供应商不支持针对已有账号重新授权"
+        }
         // 区域优先用调用方显式传入的：供应商设置是异步写入的，登录页与之后的轮询必须用同一区域，
         // 否则会在 A 站点创建 state、却去 B 站点轮询
         val loginRegion = region.ifEmpty { providerSettings(providerId).option("region", "") }
@@ -1352,7 +1356,16 @@ class GatewayEngine(
                     val outcome = completeOAuth(providerId, url)
                     resultPage(outcome.ok, outcome.nickname.ifEmpty { outcome.uid }, outcome.error)
                 }
-                BrowserLoginTicket(provider.buildAuthUrl())
+                val loginUrl = if (provider is AccountAwareLoopbackOAuthSupport) {
+                    val account = accountUid?.let { pool.account(providerId, it) }
+                    if (accountUid != null && account == null) {
+                        throw IllegalStateException("找不到需要重新授权的账号")
+                    }
+                    provider.buildAuthUrl(account)
+                } else {
+                    provider.buildAuthUrl()
+                }
+                BrowserLoginTicket(loginUrl)
             }
 
             provider is DeviceCodeSupport -> {
