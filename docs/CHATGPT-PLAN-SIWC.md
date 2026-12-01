@@ -173,8 +173,8 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 
 当前仍未完成或尚未验证：
 
-1. 多账号的 issued client ID / identity hint 绑定与重新授权流程尚未完成；当前先按安装级 host/client registration 处理，不能宣称多工作区隔离已验收。
-2. 远端 refresh-token revocation 和 UI 注销流程尚未接入。
+1. 已实现按账号 UID 重新授权：复用该账号 issued client ID、已验证 ID Token 的 id_token_hint、login_hint 和稳定 host ID；回调身份与 client ID 必须匹配，更新同一账号记录。仍需真机验证不同 workspace/同邮箱账号切换。
+2. 远端 refresh-token revocation 和 UI 注销流程尚未接入；删除本地账号目前不代表已向 OpenAI 撤销 renewable session。
 3. SIWC 授权、真实模型目录、Responses 请求及刷新轮换尚未在用户设备完成端到端验证。
 4. 必须以最新分支 SHA 对应的 GitHub Actions 全部成功（静态检查、单元测试、Release 打包）为准；早期提交的失败运行不能代表当前 head。
 5. 不支持 Plan Usage Preview 未开放的工具、图片、音频、视频、Files 等能力；当前 Provider UI 也不应暗示这些能力可用。
