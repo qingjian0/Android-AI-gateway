@@ -22,6 +22,8 @@ import dev.aigw.core.provider.requestedModelOf
 import dev.aigw.core.store.KeyValueStore
 import dev.aigw.core.util.HttpSupport
 import dev.aigw.core.util.stringOrNull
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -60,10 +62,10 @@ class ChatGPTPlanProvider(
         val attempt: ChatGPTPlanAuthClient.Attempt,
         val createdAtMillis: Long,
     )
-    private data class ModelCache(val models: List<ProviderModel>, val at: Long)
+    private data class ModelCache(val accountUid: String, val models: List<ProviderModel>, val at: Long)
 
     override fun buildAuthUrl(): String {
-        val attempt = authClient.newAttempt(CALLBACK_PORT, persistentHostId(), issuedClientId())
+        val attempt = authClient.newAttempt(CALLBACK_PORT, persistentHostId())
         pendingAttempt = PendingAttempt(attempt, nowMillis())
         return authClient.buildAuthorizationUrl(attempt, APP_NAME)
     }
@@ -78,7 +80,7 @@ class ChatGPTPlanProvider(
         val issuedAndCode = authClient.validateCallback(attempt, authClient.parseCallback(callbackUrl))
         val clientId = issuedAndCode.first
         // Persist the OpenAI-issued client ID before code exchange; reuse it on future authorizations.
-        store.write(CLIENT_ID_KEY, clientId)
+        store.write(ISSUED_CLIENT_PREFIX + digest(clientId), clientId)
         store.flush()
 
         val tokens = authClient.exchangeCode(
@@ -100,7 +102,7 @@ class ChatGPTPlanProvider(
         }
         return ProviderAccount(
             providerId = id,
-            uid = identity.subject,
+            uid = digest(identity.subject + "|" + clientId),
             nickname = nickname,
             secret = credential.toJson(),
         )
@@ -120,15 +122,15 @@ class ChatGPTPlanProvider(
         }
         val cached = modelCache.get()
         val now = nowMillis()
-        if (cached != null && now - cached.at < MODEL_CACHE_TTL_MS) {
+        if (cached != null && cached.accountUid == account.uid && now - cached.at < MODEL_CACHE_TTL_MS) {
             return ProviderModelCatalogView(cached.models, false, "")
         }
         return try {
             val models = fetchModels(credential)
-            modelCache.set(ModelCache(models, now))
+            modelCache.set(ModelCache(account.uid, models, now))
             ProviderModelCatalogView(models, false, "")
         } catch (e: Exception) {
-            if (cached != null) ProviderModelCatalogView(cached.models, true, e.message.orEmpty())
+            if (cached != null && cached.accountUid == account.uid) ProviderModelCatalogView(cached.models, true, e.message.orEmpty())
             else ProviderModelCatalogView(emptyList(), false, e.message ?: "Plan Usage 模型列表拉取失败")
         }
     }
@@ -140,7 +142,7 @@ class ChatGPTPlanProvider(
     override fun resolveModel(requested: String): String {
         val model = requested.trim().removePrefix("models/").trim()
         if (model.isEmpty() || model.equals("auto", ignoreCase = true)) {
-            return modelCache.get()?.models?.firstOrNull()?.id ?: DEFAULT_MODEL
+            return modelCache.get()?.models?.firstOrNull()?.id.orEmpty()
         }
         return modelCache.get()?.models?.firstOrNull { it.id.equals(model, ignoreCase = true) }?.id ?: model
     }
@@ -220,7 +222,12 @@ class ChatGPTPlanProvider(
             StreamingChatCall(status, translated) { connection.disconnect() }
         } else {
             try {
-                AggregatedChatCall(status, OpenAiSseAggregator.aggregate(translated, model))
+                run {
+                    val completion = OpenAiSseAggregator.aggregate(translated, model)
+                    if (!translator.completed) FailedChatCall(502, errorBody("Responses API 未返回 response.completed"))
+                    else if (OpenAiSseAggregator.isEmptyCompletion(completion)) FailedChatCall(502, errorBody("Responses API 返回空响应"))
+                    else AggregatedChatCall(status, completion)
+                }
             } finally {
                 connection.disconnect()
             }
@@ -300,6 +307,10 @@ class ChatGPTPlanProvider(
         return ChatGPTPlanCredential.fromJson(account.secret)
     }
 
+    private fun digest(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)),
+    )
+
     private fun apiHeaders(credential: ChatGPTPlanCredential): Map<String, String> = mapOf(
         "Authorization" to "Bearer ${credential.accessToken}",
         "Accept" to "application/json",
@@ -313,7 +324,6 @@ class ChatGPTPlanProvider(
         return generated
     }
 
-    private fun issuedClientId(): String? = store.read(CLIENT_ID_KEY)?.takeIf { it.isNotBlank() }
 
     private fun upstreamMessage(body: String): String {
         val root = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return body.take(180)
@@ -332,7 +342,7 @@ class ChatGPTPlanProvider(
         const val APP_NAME = "Android AI Gateway"
         const val CALLBACK_PORT = 1456
         const val API_BASE = "https://api.openai.com/v1"
-        const val DEFAULT_MODEL = "gpt-5.6"
+        const val ISSUED_CLIENT_PREFIX = "providers/chatgpt-plan/issued-client/"
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 180_000
         const val MODEL_CACHE_TTL_MS = 30 * 60_000L
@@ -341,6 +351,5 @@ class ChatGPTPlanProvider(
         const val REFRESH_REUSE_MS = 30_000L
         const val REFRESH_COOLDOWN_MS = 60_000L
         const val HOST_ID_KEY = "providers/chatgpt-plan/siwc_host_id"
-        const val CLIENT_ID_KEY = "providers/chatgpt-plan/siwc_issued_client_id"
-    }
+            }
 }
