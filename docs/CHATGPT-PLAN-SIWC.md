@@ -174,7 +174,7 @@ Token response 应保存 `access_token`、`refresh_token`、`id_token`、`token_
 当前仍未完成或尚未验证：
 
 1. 已实现按账号 UID 重新授权：复用该账号 issued client ID、已验证 ID Token 的 id_token_hint、login_hint 和稳定 host ID；回调身份与 client ID 必须匹配，更新同一账号记录。仍需真机验证不同 workspace/同邮箱账号切换。
-2. 远端 refresh-token revocation 和 UI 注销流程尚未接入；删除本地账号目前不代表已向 OpenAI 撤销 renewable session。
+2. 删除 SIWC 账号时会从 OIDC discovery 获取 revocation_endpoint，撤销 refresh token；网络/5xx 最多重试 3 次。无论远端是否确认，都会清理本地凭证；若未确认，UI 明确提示用户去 ChatGPT 设置手动断开。issued client ID 映射和 host ID 保留，以便后续重新登录。
 3. SIWC 授权、真实模型目录、Responses 请求及刷新轮换尚未在用户设备完成端到端验证。
 4. 必须以最新分支 SHA 对应的 GitHub Actions 全部成功（静态检查、单元测试、Release 打包）为准；早期提交的失败运行不能代表当前 head。
 5. 不支持 Plan Usage Preview 未开放的工具、图片、音频、视频、Files 等能力；当前 Provider UI 也不应暗示这些能力可用。
