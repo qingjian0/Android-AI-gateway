@@ -102,7 +102,7 @@ class ChatGPTPlanProvider(
         code: String,
     ): ProviderAccount {
         // Persist each OpenAI-issued registration ID before exchange; each account keeps its own ID.
-        store.write(CLIENT_ID_KEY, clientId)
+        store.write(ISSUED_CLIENT_PREFIX + digest(clientId), clientId)
         store.flush()
 
         val tokens = authClient.exchangeCode(
@@ -118,13 +118,10 @@ class ChatGPTPlanProvider(
             tokenSet = tokens,
             nowMillis = nowMillis(),
         )
-        require(credential.canUsePlan) {
-            "SIWC 登录成功，但授权响应未同时授予 resource.invoke 与 chatgpt.tokens.use.direct；该账号不能用于 Plan Usage"
-        }
         val nickname = identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } }
         return ProviderAccount(
             providerId = id,
-            uid = identity.subject + ":" + clientId,
+            uid = digest(identity.subject + "|" + clientId),
             nickname = nickname,
             secret = credential.toJson(),
         )
@@ -200,6 +197,7 @@ class ChatGPTPlanProvider(
             return FailedChatCall(403, errorBody("SIWC 授权未包含 ${ChatGPTPlanAuthClient.PLAN_SCOPE}"))
         }
         val model = resolveModel(requestedModelOf(openAiBody))
+        if (model.isBlank()) return FailedChatCall(400, errorBody("请先从 ChatGPT Plan 模型目录选择模型"))
         val payload = try {
             ChatGPTPlanResponses.toResponsesRequest(openAiBody, model)
         } catch (e: Exception) {
