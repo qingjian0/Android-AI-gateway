@@ -1561,8 +1561,13 @@ class AppViewModel(
     }
 
     fun removeAccount(providerId: String, uid: String) = action {
-        if (!engine.removeAccount(providerId, uid)) throw IllegalStateException("账号不存在")
-        "账号已删除"
+        val result = engine.removeAccountWithResult(providerId, uid)
+        if (!result.removed) throw IllegalStateException("账号不存在")
+        when (result.remoteRevocationConfirmed) {
+            true -> "账号已删除，OpenAI renewable session 已撤销"
+            false -> "本地账号已删除，但远端撤销未确认；请在 ChatGPT 设置中手动断开"
+            null -> "账号已删除"
+        }
     }
 
     /** 调整账号使用优先级（↑/↓）：排在前面的先用，同级仍按余额。 */
