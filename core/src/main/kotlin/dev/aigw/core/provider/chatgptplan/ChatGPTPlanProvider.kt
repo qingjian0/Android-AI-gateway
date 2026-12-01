@@ -23,6 +23,7 @@ import dev.aigw.core.provider.requestedModelOf
 import dev.aigw.core.store.KeyValueStore
 import dev.aigw.core.util.HttpSupport
 import dev.aigw.core.util.stringOrNull
+import java.net.URI
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
@@ -74,6 +75,15 @@ class ChatGPTPlanProvider(
     override fun completeCallback(callbackUrl: String): ProviderAccount {
         val pending = consumePendingAttempt()
         val attempt = pending.attempt
+        val callback = URI(callbackUrl)
+        require(
+            callback.scheme == "http" &&
+                callback.host == "127.0.0.1" &&
+                callback.port == CALLBACK_PORT &&
+                callback.path == callbackPath &&
+                callback.userInfo == null &&
+                callback.fragment == null
+        ) { "SIWC loopback 回调地址与本次授权不匹配" }
         val issuedAndCode = authClient.validateCallback(attempt, authClient.parseCallback(callbackUrl))
         return completeCodeExchange(attempt, issuedAndCode.first, issuedAndCode.second)
     }
