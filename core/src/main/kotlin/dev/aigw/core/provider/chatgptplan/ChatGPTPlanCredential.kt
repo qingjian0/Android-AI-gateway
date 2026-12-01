@@ -33,6 +33,8 @@ data class ChatGPTPlanCredential(
 
     fun toJson(): String = JsonObject().apply {
         addProperty("credential_type", CREDENTIAL_TYPE)
+        addProperty("issuer", ISSUER)
+        addProperty("resource", RESOURCE)
         addProperty("issued_client_id", issuedClientId)
         addProperty("subject", subject)
         addProperty("email", email)
@@ -64,6 +66,8 @@ data class ChatGPTPlanCredential(
 
     companion object {
         const val CREDENTIAL_TYPE = "openai_siwc_plan_v1"
+        const val ISSUER = "https://auth.openai.com"
+        const val RESOURCE = "https://api.openai.com/v1"
 
         fun fromVerifiedIdentity(
             issuedClientId: String,
@@ -94,6 +98,9 @@ data class ChatGPTPlanCredential(
             val obj = JsonParser.parseString(raw).asJsonObject
             require(obj.get("credential_type")?.asString == CREDENTIAL_TYPE) {
                 "Not a ChatGPT SIWC Plan Usage credential"
+            }
+            require(obj.get("issuer")?.asString == ISSUER && obj.get("resource")?.asString == RESOURCE) {
+                "SIWC credential issuer or resource mismatch"
             }
             val scopes = obj.getAsJsonArray("scopes")?.map { it.asString }?.toSet().orEmpty()
             return ChatGPTPlanCredential(
