@@ -120,6 +120,9 @@ class ChatGPTPlanProvider(
             tokenSet = tokens,
             nowMillis = nowMillis(),
         )
+        require(credential.canUsePlan) {
+            "SIWC 登录成功，但授权响应未同时授予 resource.invoke 与 chatgpt.tokens.use.direct；该账号不能用于 Plan Usage"
+        }
         val nickname = identity.email.ifBlank { identity.name.ifBlank { "ChatGPT Plan Usage" } }
         return ProviderAccount(
             providerId = id,
